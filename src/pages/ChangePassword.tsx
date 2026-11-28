@@ -30,9 +30,9 @@ export default function ChangePassword() {
       <Logo />
       <form onSubmit={submit} className="panel mt-8 w-full max-w-sm space-y-4 p-7">
         <h1 className="text-xl font-bold">Choose your own password</h1>
-        <p className="text-[14px] text-deep/70">You're logged in with a temporary password. Pick a new one, at least 8 characters.</p>
+        <p className="text-[14px] text-deep/70">You're logged in with a temporary password. Pick a new one: at least 10 characters, with letters and numbers, and not your username.</p>
         <div><label className="label" htmlFor="c">Temporary password</label><input id="c" className="field" type="password" value={cur} onChange={(e) => setCur(e.target.value)} required /></div>
-        <div><label className="label" htmlFor="n">New password</label><input id="n" className="field" type="password" minLength={8} value={next} onChange={(e) => setNext(e.target.value)} required /></div>
+        <div><label className="label" htmlFor="n">New password</label><input id="n" className="field" type="password" minLength={10} value={next} onChange={(e) => setNext(e.target.value)} required /></div>
         <div><label className="label" htmlFor="a">New password again</label><input id="a" className="field" type="password" value={again} onChange={(e) => setAgain(e.target.value)} required /></div>
         {error && <p role="alert" className="rounded-xl bg-coral-100 px-3.5 py-2.5 text-[14px] text-coral">{error}</p>}
         <button className="btn btn-kelp w-full">Save password</button>

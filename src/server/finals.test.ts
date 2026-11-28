@@ -13,7 +13,7 @@ const call = async (token: string | null, method: string, ...args: unknown[]) =>
 const view = async (token: string | null) => ((await getState(kv, env, token, 0, 0)) as { body: Body }).body.view;
 const adminTok = async () => {
   const t = ((await call(null, "login", DEMO_ADMIN.username, DEMO_ADMIN.password)).body as unknown as { token: string }).token;
-  return ((await call(t, "changePassword", DEMO_ADMIN.password, "a-new-admin-password")).body as unknown as { token: string }).token;
+  return ((await call(t, "changePassword", DEMO_ADMIN.password, "Tidal-Kelp-7392")).body as unknown as { token: string }).token;
 };
 const player = async () => ((await call(null, "loginMember", "t4", "t4-u1", DEMO_PLAYER_PASSWORD)).body as unknown as { token: string }).token;
 

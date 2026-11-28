@@ -6,7 +6,7 @@
  * demos and dry runs. For the real event implement the same `Backend` interface against a server
  * (see docs/VERCEL.md). The UI only talks to this interface.
  */
-import { hashFlag, hashPassword, randomId, randomSalt, sameHash, tempPassword } from "./crypto";
+import { hashFlag, hashPassword, passwordProblem, randomId, randomSalt, sameHash, tempPassword } from "./crypto";
 import { demoDB, emptyDB, makeUser } from "./seed";
 import { attemptsLeft, defaultFinals, eventStatus, finalStandings, releaseStatus, solves, unlockedHints, WAVE_SIZE } from "./scoring";
 import { BUILTIN_SOUNDS, CUE_KEYS, defaultSoundboard, MAX_SOUND_BYTES } from "./sounds";
@@ -72,6 +72,8 @@ export interface Backend {
   deleteTeam(id: string): Promise<void>;
   addMember(teamId: string, displayName: string): Promise<Credential>;
   resetPassword(userId: string): Promise<Credential>;
+  /** Admin: give a member a password you choose (or a new random one). They can see it on their sheet; you can see it under Teams. */
+  setPassword(userId: string, password: string, mustChange: boolean): Promise<Credential>;
   deleteUser(userId: string): Promise<void>;
   // admin: notifications and data
   postNotification(title: string, body: string, level: NoticeLevel): Promise<void>;
@@ -309,10 +311,13 @@ export class LocalBackend implements Backend {
   async changePassword(current: string, next: string) {
     const u = this.requireUser();
     if (!sameHash(await hashPassword(current, u.passwordSalt), u.passwordHash)) throw new BackendError("Your current password is not right.");
-    if (next.length < 8) throw new BackendError("Use at least 8 characters.");
+    const problem = passwordProblem(next, u.username);
+    if (problem) throw new BackendError(problem);
+    if (next === current) throw new BackendError("Pick a password different from the current one.");
     const salt = randomSalt();
     const hash = await hashPassword(next, salt);
-    this.commit((d) => { const x = d.users.find((y) => y.id === u.id)!; x.passwordSalt = salt; x.passwordHash = hash; x.mustChangePassword = false; });
+    // Their own choice: the admin can no longer look it up (only set a new one).
+    this.commit((d) => { const x = d.users.find((y) => y.id === u.id)!; x.passwordSalt = salt; x.passwordHash = hash; x.mustChangePassword = false; x.issuedPassword = null; });
   }
 
   async submitFlag(challengeId: string, value: string): Promise<SubmitResult> {
@@ -696,7 +701,8 @@ export class LocalBackend implements Backend {
     while (taken.has(username)) username = `${base}-${n++}`;
     taken.add(username);
     const password = tempPassword();
-    const user = await makeUser({ id: randomId("u-"), username, displayName: displayName.trim() || `${teamName} member ${index}`, role: "player", teamId, mustChangePassword: true, password });
+    const user = await makeUser({ id: randomId("u-"), username, displayName: displayName.trim() || `${teamName} member ${index}`, role: "player", teamId,
+      mustChangePassword: this.state.settings.forcePasswordChange !== false, issuedPassword: password, password });
     return { user, cred: { team: teamName, displayName: user.displayName, username, password } };
   }
 
@@ -760,11 +766,22 @@ export class LocalBackend implements Backend {
     this.requireAdmin();
     const u = this.state.users.find((x) => x.id === userId);
     if (!u) throw new BackendError("User not found.");
-    const password = tempPassword();
+    return this.setPassword(userId, tempPassword(), this.state.settings.forcePasswordChange !== false);
+  }
+  async setPassword(userId: string, password: string, mustChange: boolean) {
+    const me = this.requireAdmin();
+    const u = this.state.users.find((x) => x.id === userId);
+    if (!u) throw new BackendError("User not found.");
+    if (u.role === "admin" && u.id !== me.id) throw new BackendError("Admins change their own passwords.");
+    if (u.id === me.id) throw new BackendError("Change your own password from the password page.");
+    const pw = String(password ?? "");
+    const problem = passwordProblem(pw, u.username);
+    if (problem) throw new BackendError(problem);
     const salt = randomSalt();
-    const hash = await hashPassword(password, salt);
-    this.commit((d) => { const x = d.users.find((y) => y.id === userId)!; x.passwordSalt = salt; x.passwordHash = hash; x.mustChangePassword = true; });
-    return { team: this.state.teams.find((t) => t.id === u.teamId)?.name ?? "(admin)", displayName: u.displayName, username: u.username, password };
+    const hash = await hashPassword(pw, salt);
+    // A new hash also signs them out everywhere (sessions are tied to the password).
+    this.commit((d) => { const x = d.users.find((y) => y.id === userId)!; x.passwordSalt = salt; x.passwordHash = hash; x.mustChangePassword = !!mustChange; x.issuedPassword = pw; });
+    return { team: this.state.teams.find((t) => t.id === u.teamId)?.name ?? "(admin)", displayName: u.displayName, username: u.username, password: pw };
   }
   async deleteUser(userId: string) {
     const me = this.requireAdmin();

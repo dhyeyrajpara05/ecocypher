@@ -133,6 +133,7 @@ export class RemoteBackend implements Backend {
   deleteTeam(id: string) { return this.call<void>("deleteTeam", id); }
   addMember(teamId: string, displayName: string) { return this.call<Credential>("addMember", teamId, displayName); }
   resetPassword(userId: string) { return this.call<Credential>("resetPassword", userId); }
+  setPassword(userId: string, password: string, mustChange: boolean) { return this.call<Credential>("setPassword", userId, password, mustChange); }
   deleteUser(userId: string) { return this.call<void>("deleteUser", userId); }
 
   updateCue(key: CueKey, cue: Cue) { return this.call<void>("updateCue", key, cue); }

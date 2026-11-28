@@ -11,6 +11,12 @@ export interface User {
   passwordHash: string;
   passwordSalt: string;
   mustChangePassword: boolean;
+  /**
+   * The password the admin last gave this person (on creation, reset or "set password"), so the admin
+   * can look it up when someone forgets. Cleared the moment the person picks their own password, and
+   * never sent to anyone but admins.
+   */
+  issuedPassword?: string | null;
   createdAt: string;
 }
 
@@ -128,6 +134,8 @@ export interface Settings {
   /** When set, the public scoreboard shows standings as of this moment. */
   freezeAt: string | null;
   submissionsPerMinute: number;
+  /** New and reset members must pick their own password at first login (default on). Off = they keep the one you gave out. */
+  forcePasswordChange?: boolean;
 }
 
 export interface DB {

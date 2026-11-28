@@ -16,7 +16,7 @@ async function adminToken() {
   const r = await call(null, "login", DEMO_ADMIN.username, DEMO_ADMIN.password);
   expect(r.status).toBe(200);
   // The demo admin starts on a temporary password, which the server makes you change before anything else.
-  const c = await call(r.body.token!, "changePassword", DEMO_ADMIN.password, "a-new-admin-password");
+  const c = await call(r.body.token!, "changePassword", DEMO_ADMIN.password, "Tidal-Kelp-7392");
   expect(c.status).toBe(200);
   return c.body.token!;
 }
@@ -192,7 +192,7 @@ describe("login and testing-password limits", () => {
     const r = await call(null, "login", DEMO_ADMIN.username, DEMO_ADMIN.password);
     const t = r.body.token!;
     expect((await call(t, "startTimer")).status).toBe(403);
-    expect((await call(t, "changePassword", DEMO_ADMIN.password, "a-new-admin-password")).status).toBe(200);
+    expect((await call(t, "changePassword", DEMO_ADMIN.password, "Tidal-Kelp-7392")).status).toBe(200);
   }, 60_000);
 
   it("rejects a testing password shorter than 12 characters and locks out wrong guesses", async () => {

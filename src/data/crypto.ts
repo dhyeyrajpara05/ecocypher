@@ -24,12 +24,39 @@ export function randomSalt(): string {
   return hex(a.buffer);
 }
 
-/** Readable temporary password, e.g. "kelp-reef-gull-moss-4821" (4 words from 14 + 4 digits, about 345 million combinations). */
+/** Letters and digits that can't be confused when read off a sheet (no 0/O, 1/l/I). */
+const PW_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+
+/** One unbiased random index below n (rejection sampling, no modulo bias). */
+function randomBelow(n: number): number {
+  const limit = Math.floor(0x100000000 / n) * n, a = new Uint32Array(1);
+  do crypto.getRandomValues(a); while (a[0] >= limit);
+  return a[0] % n;
+}
+
+/**
+ * Random temporary password, e.g. "Kp7w-Qx3n-hT9r-Ma4z": 16 characters from 57, about 93 bits,
+ * always with upper case, lower case and a digit. Hyphens only make it easier to read out.
+ */
 export function tempPassword(): string {
-  const words = ["kelp", "reef", "tide", "fin", "coral", "drift", "shoal", "brine", "gull", "dune", "moss", "fern", "pearl", "wave"];
-  const a = new Uint32Array(5);
-  crypto.getRandomValues(a);
-  return `${words[a[0] % words.length]}-${words[a[1] % words.length]}-${words[a[2] % words.length]}-${words[a[3] % words.length]}-${1000 + (a[4] % 9000)}`;
+  for (;;) {
+    const s = Array.from({ length: 16 }, () => PW_CHARS[randomBelow(PW_CHARS.length)]).join("");
+    if (/[A-Z]/.test(s) && /[a-z]/.test(s) && /[2-9]/.test(s)) return s.match(/.{4}/g)!.join("-");
+  }
+}
+
+const COMMON = ["password", "passw0rd", "qwerty", "letmein", "welcome", "admin", "iloveyou", "abc123", "123456", "12345678", "111111", "ecocypher", "deakin", "monkey", "dragon", "football", "sunshine", "princess"];
+
+/** Why a chosen password is too weak, or null if it's fine. */
+export function passwordProblem(pw: string, username = ""): string | null {
+  if (typeof pw !== "string" || pw.length < 10) return "Use at least 10 characters.";
+  if (pw.length > 200) return "That password is too long.";
+  if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) return "Use both letters and numbers.";
+  const low = pw.toLowerCase();
+  if (username && username.length >= 3 && low.includes(username.toLowerCase())) return "Don't put your username in your password.";
+  if (COMMON.some((c) => low.replace(/[^a-z0-9]/g, "").includes(c))) return "That's a commonly guessed password. Pick something less predictable.";
+  if (/^(.)\1+$/.test(pw) || new Set(pw).size < 5) return "Use more different characters.";
+  return null;
 }
 
 async function pbkdf2(secret: string, salt: string, iterations: number): Promise<string> {

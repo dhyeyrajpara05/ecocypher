@@ -18,7 +18,7 @@ const METHODS = new Set([
   "login", "loginMember", "changePassword", "submitFlag", "unlockHint",
   "updateSettings", "startTimer", "extendTimer", "endEventNow", "resetTimer", "updateType",
   "postWave", "saveChallenge", "setRelease", "groupIntoWave", "splitWave", "addAttempts", "deleteChallenge",
-  "createTeam", "importTeams", "renameTeam", "deleteTeam", "addMember", "resetPassword", "deleteUser",
+  "createTeam", "importTeams", "renameTeam", "deleteTeam", "addMember", "resetPassword", "setPassword", "deleteUser",
   "postNotification", "deleteNotification", "exportJSON", "importJSON", "startFresh", "loadDemo",
   "updateCue", "uploadSound", "deleteSound",
   "bulkChallenges", "uploadFile", "updateFinals", "publishFinals", "testerChallenges", "testerCheckFlag", "setTesterPassword",

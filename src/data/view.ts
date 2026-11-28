@@ -51,7 +51,7 @@ export function publicView(db: DB, me: User | null, now = new Date()): DB {
     teamId === team || (db.settings.scoreboardVisible && (frozen === null || Date.parse(at) <= frozen));
 
   v.users = db.users.filter((u) => u.role === "player" || u.id === me?.id)
-    .map((u) => (u.id === me?.id ? omit(u, SECRET_USER) : publicUser(u)));
+    .map((u) => (u.id === me?.id ? omit(u, [...SECRET_USER, "issuedPassword"]) : publicUser(u)));
 
   // Before the event clock starts, players and visitors see no challenges at all (not even titles).
   const started = eventStatus(db, now) !== "not-started";

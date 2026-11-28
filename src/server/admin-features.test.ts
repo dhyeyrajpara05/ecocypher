@@ -14,7 +14,7 @@ const call = async (token: string | null, method: string, ...args: unknown[]) =>
 const view = async (token: string | null) => ((await getState(kv, env, token, 0, 0)) as { body: Body }).body.view;
 const admin = async () => {
   const t = (await call(null, "login", DEMO_ADMIN.username, DEMO_ADMIN.password)).body.token!;
-  return (await call(t, "changePassword", DEMO_ADMIN.password, "a-new-admin-password")).body.token!;
+  return (await call(t, "changePassword", DEMO_ADMIN.password, "Tidal-Kelp-7392")).body.token!;
 };
 const player = async () => (await call(null, "loginMember", "t4", "t4-u1", DEMO_PLAYER_PASSWORD)).body.token!;
 const blank = { typeId: "", theme: "plastics", description: "Find it", points: 50, caseSensitive: false, files: [], hints: [{ text: "Look closely", cost: 5 }], maxAttempts: 0, hidden: false };

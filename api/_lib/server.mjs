@@ -15,11 +15,30 @@ function randomSalt() {
   crypto.getRandomValues(a);
   return hex(a.buffer);
 }
+var PW_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+function randomBelow(n) {
+  const limit = Math.floor(4294967296 / n) * n, a = new Uint32Array(1);
+  do
+    crypto.getRandomValues(a);
+  while (a[0] >= limit);
+  return a[0] % n;
+}
 function tempPassword() {
-  const words = ["kelp", "reef", "tide", "fin", "coral", "drift", "shoal", "brine", "gull", "dune", "moss", "fern", "pearl", "wave"];
-  const a = new Uint32Array(5);
-  crypto.getRandomValues(a);
-  return `${words[a[0] % words.length]}-${words[a[1] % words.length]}-${words[a[2] % words.length]}-${words[a[3] % words.length]}-${1e3 + a[4] % 9e3}`;
+  for (; ; ) {
+    const s = Array.from({ length: 16 }, () => PW_CHARS[randomBelow(PW_CHARS.length)]).join("");
+    if (/[A-Z]/.test(s) && /[a-z]/.test(s) && /[2-9]/.test(s)) return s.match(/.{4}/g).join("-");
+  }
+}
+var COMMON = ["password", "passw0rd", "qwerty", "letmein", "welcome", "admin", "iloveyou", "abc123", "123456", "12345678", "111111", "ecocypher", "deakin", "monkey", "dragon", "football", "sunshine", "princess"];
+function passwordProblem(pw, username = "") {
+  if (typeof pw !== "string" || pw.length < 10) return "Use at least 10 characters.";
+  if (pw.length > 200) return "That password is too long.";
+  if (!/[A-Za-z]/.test(pw) || !/[0-9]/.test(pw)) return "Use both letters and numbers.";
+  const low = pw.toLowerCase();
+  if (username && username.length >= 3 && low.includes(username.toLowerCase())) return "Don't put your username in your password.";
+  if (COMMON.some((c) => low.replace(/[^a-z0-9]/g, "").includes(c))) return "That's a commonly guessed password. Pick something less predictable.";
+  if (/^(.)\1+$/.test(pw) || new Set(pw).size < 5) return "Use more different characters.";
+  return null;
 }
 async function pbkdf2(secret, salt, iterations) {
   const key = await crypto.subtle.importKey("raw", enc.encode(secret), "PBKDF2", false, ["deriveBits"]);
@@ -647,7 +666,9 @@ var LocalBackend = class {
   async changePassword(current, next) {
     const u = this.requireUser();
     if (!sameHash(await hashPassword(current, u.passwordSalt), u.passwordHash)) throw new BackendError("Your current password is not right.");
-    if (next.length < 8) throw new BackendError("Use at least 8 characters.");
+    const problem = passwordProblem(next, u.username);
+    if (problem) throw new BackendError(problem);
+    if (next === current) throw new BackendError("Pick a password different from the current one.");
     const salt = randomSalt();
     const hash = await hashPassword(next, salt);
     this.commit((d) => {
@@ -655,6 +676,7 @@ var LocalBackend = class {
       x.passwordSalt = salt;
       x.passwordHash = hash;
       x.mustChangePassword = false;
+      x.issuedPassword = null;
     });
   }
   async submitFlag(challengeId, value) {
@@ -1115,7 +1137,16 @@ var LocalBackend = class {
     while (taken.has(username)) username = `${base}-${n++}`;
     taken.add(username);
     const password = tempPassword();
-    const user = await makeUser({ id: randomId("u-"), username, displayName: displayName.trim() || `${teamName} member ${index}`, role: "player", teamId, mustChangePassword: true, password });
+    const user = await makeUser({
+      id: randomId("u-"),
+      username,
+      displayName: displayName.trim() || `${teamName} member ${index}`,
+      role: "player",
+      teamId,
+      mustChangePassword: this.state.settings.forcePasswordChange !== false,
+      issuedPassword: password,
+      password
+    });
     return { user, cred: { team: teamName, displayName: user.displayName, username, password } };
   }
   async createTeam(name, members) {
@@ -1185,16 +1216,27 @@ var LocalBackend = class {
     this.requireAdmin();
     const u = this.state.users.find((x) => x.id === userId);
     if (!u) throw new BackendError("User not found.");
-    const password = tempPassword();
+    return this.setPassword(userId, tempPassword(), this.state.settings.forcePasswordChange !== false);
+  }
+  async setPassword(userId, password, mustChange) {
+    const me = this.requireAdmin();
+    const u = this.state.users.find((x) => x.id === userId);
+    if (!u) throw new BackendError("User not found.");
+    if (u.role === "admin" && u.id !== me.id) throw new BackendError("Admins change their own passwords.");
+    if (u.id === me.id) throw new BackendError("Change your own password from the password page.");
+    const pw = String(password ?? "");
+    const problem = passwordProblem(pw, u.username);
+    if (problem) throw new BackendError(problem);
     const salt = randomSalt();
-    const hash = await hashPassword(password, salt);
+    const hash = await hashPassword(pw, salt);
     this.commit((d) => {
       const x = d.users.find((y) => y.id === userId);
       x.passwordSalt = salt;
       x.passwordHash = hash;
-      x.mustChangePassword = true;
+      x.mustChangePassword = !!mustChange;
+      x.issuedPassword = pw;
     });
-    return { team: this.state.teams.find((t) => t.id === u.teamId)?.name ?? "(admin)", displayName: u.displayName, username: u.username, password };
+    return { team: this.state.teams.find((t) => t.id === u.teamId)?.name ?? "(admin)", displayName: u.displayName, username: u.username, password: pw };
   }
   async deleteUser(userId) {
     const me = this.requireAdmin();
@@ -1296,7 +1338,7 @@ function publicView(db, me, now = /* @__PURE__ */ new Date()) {
   const t = now.getTime();
   const frozen = db.settings.freezeAt && Date.parse(db.settings.freezeAt) <= t ? Date.parse(db.settings.freezeAt) : null;
   const othersVisible = (teamId, at) => teamId === team || db.settings.scoreboardVisible && (frozen === null || Date.parse(at) <= frozen);
-  v.users = db.users.filter((u) => u.role === "player" || u.id === me?.id).map((u) => u.id === me?.id ? omit(u, SECRET_USER) : publicUser(u));
+  v.users = db.users.filter((u) => u.role === "player" || u.id === me?.id).map((u) => u.id === me?.id ? omit(u, [...SECRET_USER, "issuedPassword"]) : publicUser(u));
   const started = eventStatus(db, now) !== "not-started";
   const live = started ? db.challenges.filter((c) => !c.hidden && releaseStatus(c, now) === "live") : [];
   v.challenges = me ? live.map((c) => {
@@ -1346,6 +1388,7 @@ var METHODS = /* @__PURE__ */ new Set([
   "deleteTeam",
   "addMember",
   "resetPassword",
+  "setPassword",
   "deleteUser",
   "postNotification",
   "deleteNotification",
