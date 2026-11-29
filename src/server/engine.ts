@@ -16,7 +16,7 @@ export interface Reply { status: number; body?: unknown; raw?: { mime: string; b
 /** Everything the browser may call. Anything else is refused. */
 const METHODS = new Set([
   "login", "loginMember", "changePassword", "submitFlag", "unlockHint",
-  "updateSettings", "startTimer", "extendTimer", "endEventNow", "resetTimer", "updateType",
+  "updateSettings", "startTimer", "extendTimer", "endEventNow", "resetTimer", "updateType", "addType",
   "postWave", "saveChallenge", "setRelease", "groupIntoWave", "splitWave", "addAttempts", "deleteChallenge",
   "createTeam", "importTeams", "renameTeam", "deleteTeam", "addMember", "resetPassword", "setPassword", "deleteUser",
   "postNotification", "deleteNotification", "exportJSON", "importJSON", "startFresh", "loadDemo",

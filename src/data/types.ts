@@ -26,7 +26,7 @@ export interface Team {
   createdAt: string;
 }
 
-/** One of the four challenge categories. Names and colours are editable by admins. */
+/** A challenge category (four by default, up to eight). Names and colours are editable by admins. */
 export interface ChallengeType {
   id: string;
   name: string;

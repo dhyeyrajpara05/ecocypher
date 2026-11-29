@@ -40,6 +40,8 @@ export interface Backend {
   endEventNow(): Promise<void>;
   resetTimer(): Promise<void>;
   updateType(id: string, patch: Partial<ChallengeType>): Promise<void>;
+  /** Adds a challenge category (up to 8). Returns it. */
+  addType(name: string, colour?: string): Promise<ChallengeType>;
   // admin: challenges
   postWave(items: ChallengeInput[], releaseAt: string | null): Promise<Challenge[]>;
   saveChallenge(id: string | null, input: ChallengeInput, releaseAt?: string | null): Promise<Challenge>;
@@ -379,6 +381,17 @@ export class LocalBackend implements Backend {
   async updateType(id: string, patch: Partial<ChallengeType>) {
     this.requireAdmin();
     this.commit((d) => { const t = d.types.find((x) => x.id === id); if (t) Object.assign(t, patch, { id }); });
+  }
+  async addType(name: string, colour = "#5C7A86") {
+    this.requireAdmin();
+    const n = String(name ?? "").trim().slice(0, 30);
+    if (!n) throw new BackendError("Give the category a name.");
+    if (this.state.types.length >= 8) throw new BackendError("You can have up to 8 categories.");
+    if (this.state.types.some((t) => t.name.toLowerCase() === n.toLowerCase())) throw new BackendError(`There's already a "${n}" category.`);
+    const c = /^#[0-9a-f]{6}$/i.test(colour) ? colour : "#5C7A86";
+    const type: ChallengeType = { id: randomId("type-"), name: n, colour: c, description: "" };
+    this.commit((d) => { d.types.push(type); });
+    return type;
   }
 
   // ---------------------------------------------------------------- admin: challenges

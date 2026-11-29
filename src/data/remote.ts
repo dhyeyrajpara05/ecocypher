@@ -99,6 +99,7 @@ export class RemoteBackend implements Backend {
   endEventNow() { return this.call<void>("endEventNow"); }
   resetTimer() { return this.call<void>("resetTimer"); }
   updateType(id: string, patch: Partial<ChallengeType>) { return this.call<void>("updateType", id, patch); }
+  addType(name: string, colour?: string) { return this.call<ChallengeType>("addType", name, colour); }
 
   postWave(items: ChallengeInput[], releaseAt: string | null) { return this.call<Challenge[]>("postWave", items, releaseAt); }
   saveChallenge(id: string | null, input: ChallengeInput, releaseAt?: string | null) { return this.call<Challenge>("saveChallenge", id, input, releaseAt); }

@@ -134,7 +134,7 @@ export function Settings() {
 
       <section className="panel p-6">
         <h2 className="text-[17px] font-semibold">Challenge types</h2>
-        <p className="mt-1 text-[14px] text-deep/70">Rename your four challenge types and pick their colours.</p>
+        <p className="mt-1 text-[14px] text-deep/70">Rename your challenge types, pick their colours, or add a new one (up to 8).</p>
         <ul className="mt-4 space-y-3">
           {db.types.map((t, i) => (
             <li key={t.id}>
@@ -151,6 +151,17 @@ export function Settings() {
             </li>
           ))}
         </ul>
+        {db.types.length < 8 && (
+          <form className="mt-4 flex flex-wrap items-end gap-3 border-t border-fin-200/60 pt-4" onSubmit={(e) => {
+            e.preventDefault();
+            const fd = new FormData(e.currentTarget), form = e.currentTarget;
+            void run(be.addType(String(fd.get("newType")), String(fd.get("newColour"))), "Category added").then((ok) => { if (ok) form.reset(); });
+          }}>
+            <div><label className="label" htmlFor="nt-name">New category</label><input id="nt-name" name="newType" className="field" placeholder="e.g. Misc" required /></div>
+            <div><label className="label" htmlFor="nt-col">Colour</label><input id="nt-col" name="newColour" type="color" defaultValue="#D9534F" className="h-[46px] w-16 cursor-pointer rounded-xl border border-fin-200" /></div>
+            <button className="btn btn-line">Add category</button>
+          </form>
+        )}
       </section>
 
       <section className="panel p-6">

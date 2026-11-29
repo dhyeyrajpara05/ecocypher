@@ -757,6 +757,19 @@ var LocalBackend = class {
       if (t) Object.assign(t, patch, { id });
     });
   }
+  async addType(name, colour = "#5C7A86") {
+    this.requireAdmin();
+    const n = String(name ?? "").trim().slice(0, 30);
+    if (!n) throw new BackendError("Give the category a name.");
+    if (this.state.types.length >= 8) throw new BackendError("You can have up to 8 categories.");
+    if (this.state.types.some((t) => t.name.toLowerCase() === n.toLowerCase())) throw new BackendError(`There's already a "${n}" category.`);
+    const c = /^#[0-9a-f]{6}$/i.test(colour) ? colour : "#5C7A86";
+    const type = { id: randomId("type-"), name: n, colour: c, description: "" };
+    this.commit((d) => {
+      d.types.push(type);
+    });
+    return type;
+  }
   // ---------------------------------------------------------------- admin: challenges
   validate(input, needFlag, label = "") {
     const p = label ? `${label}: ` : "";
@@ -1375,6 +1388,7 @@ var METHODS = /* @__PURE__ */ new Set([
   "endEventNow",
   "resetTimer",
   "updateType",
+  "addType",
   "postWave",
   "saveChallenge",
   "setRelease",
