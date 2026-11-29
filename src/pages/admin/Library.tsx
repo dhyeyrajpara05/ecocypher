@@ -84,6 +84,7 @@ export default function Library() {
   const [editing, setEditing] = useState<Challenge | null>(null);
   const [scheduling, setScheduling] = useState<Challenge | null>(null);
   const [filter, setFilter] = useState<"all" | ReleaseStatus>("all");
+  const [typeFilter, setTypeFilter] = useState<string>("all");
   const [picked, setPicked] = useState<string[]>([]);
   const [bulkSchedule, setBulkSchedule] = useState(false);
   const nextWave = Math.max(0, ...db.waves.map((w) => w.number)) + 1;
@@ -104,7 +105,7 @@ export default function Library() {
   const groups = [
     ...[...db.waves].sort((a, b) => b.number - a.number).map((w) => ({ key: w.id, title: `Wave ${w.number}`, list: inPlay.filter((c) => c.waveId === w.id) })),
     { key: "single", title: "Single challenges", list: inPlay.filter((c) => !c.waveId) },
-  ].map((g) => ({ ...g, list: g.list.filter((c) => filter === "all" || releaseStatus(c, now) === filter) })).filter((g) => g.list.length);
+  ].map((g) => ({ ...g, list: g.list.filter((c) => (filter === "all" || releaseStatus(c, now) === filter) && (typeFilter === "all" || c.typeId === typeFilter)) })).filter((g) => g.list.length);
 
   const shown = groups.flatMap((g) => g.list.map((c) => c.id));
   const allShown = shown.length > 0 && shown.every((id) => sel.includes(id));
@@ -122,10 +123,25 @@ export default function Library() {
           Start it from the <Link className="font-semibold text-kelp underline" to="..">Dashboard</Link>.
         </p>
       )}
-      <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Filter by status">
+      <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by category">
+        <span className="mr-1 text-[12.5px] font-semibold text-deep/55">Category</span>
+        {[{ id: "all", name: "All", colour: "" }, ...db.types].map((t) => {
+          const n = inPlay.filter((c) => (t.id === "all" || c.typeId === t.id) && (filter === "all" || releaseStatus(c, now) === filter)).length;
+          const on = typeFilter === t.id;
+          return (
+            <button key={t.id} onClick={() => setTypeFilter(t.id)} aria-pressed={on}
+              className={`chip inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[13px] ${on ? "bg-deep text-white" : "bg-white ring-1 ring-fin-200"}`}>
+              {t.colour && <i className="h-2 w-2 rounded-full" style={{ background: t.colour }} />}
+              {t.name} <span className="opacity-60">{n}</span>
+            </button>
+          );
+        })}
+      </div>
+      <div className="mb-5 flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
+        <span className="mr-1 text-[12.5px] font-semibold text-deep/55">Status</span>
         {(["all", "live", "scheduled", "draft"] as const).map((f) => (
-          <button key={f} onClick={() => setFilter(f)} className={`chip px-3.5 py-1.5 text-[13px] ${filter === f ? "bg-deep text-white" : "bg-white ring-1 ring-fin-200"}`}>
-            {f === "all" ? "All" : STATUS[f][1]} <span className="opacity-60">{f === "all" ? inPlay.length : inPlay.filter((c) => releaseStatus(c, now) === f).length}</span>
+          <button key={f} onClick={() => setFilter(f)} aria-pressed={filter === f} className={`chip px-3.5 py-1.5 text-[13px] ${filter === f ? "bg-deep text-white" : "bg-white ring-1 ring-fin-200"}`}>
+            {f === "all" ? "All" : STATUS[f][1]} <span className="opacity-60">{inPlay.filter((c) => (f === "all" || releaseStatus(c, now) === f) && (typeFilter === "all" || c.typeId === typeFilter)).length}</span>
           </button>
         ))}
         {shown.length > 0 && (
@@ -150,7 +166,9 @@ export default function Library() {
           <button className="btn btn-line btn-sm ml-auto" onClick={() => setPicked([])}>Clear</button>
         </div>
       )}
-      {groups.length === 0 ? <Empty title="Nothing here yet">Post a wave of five or a single challenge to get started.</Empty> : groups.map((g) => {
+      {groups.length === 0 ? (inPlay.length
+        ? <Empty title="No challenges match these filters"><button className="font-semibold text-kelp underline" onClick={() => { setFilter("all"); setTypeFilter("all"); }}>Show everything</button></Empty>
+        : <Empty title="Nothing here yet">Post a wave of five or a single challenge to get started.</Empty>) : groups.map((g) => {
         const unreleased = g.list.filter((c) => releaseStatus(c, now) !== "live").map((c) => c.id);
         const ids = g.list.map((c) => c.id);
         const allIn = ids.every((id) => sel.includes(id));
