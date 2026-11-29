@@ -170,7 +170,7 @@ describe("soundboard", () => {
     expect(s.name).toBe("bruh");
     expect(be.soundSrc(`upload:${s.id}`)).toBe(mp3);
     await be.updateCue("lastAttempt", { sound: `upload:${s.id}`, text: "one left!", seconds: 99 });
-    expect(be.db().soundboard.cues.lastAttempt).toEqual({ sound: `upload:${s.id}`, text: "one left!", seconds: 30 });
+    expect(be.db().soundboard.cues.lastAttempt).toEqual({ sound: `upload:${s.id}`, text: "one left!", seconds: 30, effect: "random" });
     const c = await be.saveChallenge(null, { ...input("Cue test", "ECO{x}"), cues: { wrong: { sound: `upload:${s.id}`, text: "", seconds: 3 } } }, null);
     expect(c.cues?.wrong?.sound).toBe(`upload:${s.id}`);
     await be.deleteSound(s.id);
@@ -301,5 +301,16 @@ describe("storage", () => {
 describe("csv", () => {
   it("handles quotes and commas", () => {
     expect(parseCSV('a,"b, c","d ""q"""\n1,2,3')).toEqual([["a", "b, c", 'd "q"'], ["1", "2", "3"]]);
+  });
+});
+
+describe("wrong-flag animations", () => {
+  it("keeps a chosen animation, and falls back to random for anything unknown", async () => {
+    const { cleanEffect, EFFECTS } = await import("./sounds");
+    expect(EFFECTS.map((e) => e.id)).toEqual(["shark", "bite", "wave", "bubble", "anchor"]);
+    expect(cleanEffect("bite")).toBe("bite");
+    expect(cleanEffect("random")).toBe("random");
+    expect(cleanEffect("<script>")).toBe("random");
+    expect(cleanEffect(undefined)).toBe("random");
   });
 });

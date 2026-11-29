@@ -4,7 +4,7 @@ import { AgentNotice } from "../components/AgentNotice";
 import { EasterEggs } from "../components/EasterEggs";
 import { PythonWorkspace } from "../python/PythonWorkspace";
 import { DealPopup, playDeal } from "../components/Deal";
-import { MemePopup, playSound, preloadSound, useMute } from "../components/Faaah";
+import { MemePopup, pickEffect, playSound, preloadSound, useMute } from "../components/Faaah";
 import { cueFor, CUE_KEYS } from "../data/sounds";
 import type { CueKey } from "../data/types";
 import { BigTimer, Footer, useEventClock } from "../components/chrome";
@@ -43,16 +43,18 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
   const [busy, setBusy] = useState(false);
   const [confirmHint, setConfirmHint] = useState<number | null>(null);
   const [celebrate, setCelebrate] = useState(0);
-  const [meme, setMeme] = useState<{ n: number; mood: "wrong" | "lastAttempt" | "outOfAttempts"; text: string }>({ n: 0, mood: "wrong", text: "" });
+  const [meme, setMeme] = useState<{ n: number; mood: "wrong" | "lastAttempt" | "outOfAttempts"; text: string; effect: string; seconds: number }>({ n: 0, mood: "wrong", text: "", effect: "shark", seconds: 2.5 });
+  const [dealSecs, setDealSecs] = useState(2.6);
   const [won, setWon] = useState(0);
   const [wonPoints, setWonPoints] = useState(0);
   const [dealText, setDealText] = useState("");
   // Load this challenge's meme sounds as soon as it opens, so they play without delay.
   useEffect(() => { if (c) for (const k of CUE_KEYS) preloadSound(be.soundSrc(cueFor(db.soundboard, c.cues, k).sound)); }, [c?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Plays a moment's sound; returns its cue and how long the sound will last (for the pop-up). */
   const fire = (key: CueKey) => {
     const cue = cueFor(be.db().soundboard, c?.cues, key);
-    playSound(be.soundSrc(cue.sound), cue.seconds, cue.sound === "builtin:deal" ? playDeal : undefined);
-    return cue;
+    const length = playSound(be.soundSrc(cue.sound), cue.seconds, cue.sound === "builtin:deal" ? playDeal : undefined);
+    return { cue, length };
   };
   const [muted, toggleMute] = useMute();
   const type = db.types.find((t) => t.id === c?.typeId);
@@ -86,14 +88,17 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
     const r = await be.submitFlag(c.id, flag);
     setBusy(false);
     setMsg({ tone: r.correct ? "ok" : "bad", text: r.message });
-    if (r.correct && !r.alreadySolved) { setCelebrate((x) => x + 1); setFlag(""); setWonPoints(r.points ?? c.points); setDealText(fire("correct").text); setWon((x) => x + 1); toast(`${c.title}: +${r.points} points for your team`, "ok"); }
+    if (r.correct && !r.alreadySolved) { setCelebrate((x) => x + 1); setFlag(""); setWonPoints(r.points ?? c.points); const f = fire("correct"); setDealText(f.cue.text); setDealSecs(f.cue.seconds); void f.length.then(setDealSecs); setWon((x) => x + 1); toast(`${c.title}: +${r.points} points for your team`, "ok"); }
     if (r.ok && !r.correct) {
       // Which moment is it? Uses the fresh data the server just sent back.
       const fresh = be.db().challenges.find((x) => x.id === c.id) ?? c;
       const leftNow = attemptsLeft(be.db(), user.teamId!, fresh);
       const mood = fresh.maxAttempts > 0 && leftNow <= 0 ? "outOfAttempts" : fresh.maxAttempts > 0 && leftNow === 1 ? "lastAttempt" : "wrong";
-      const cue = fire(mood);
-      setMeme((m) => ({ n: m.n + 1, mood, text: cue.text }));
+      const { cue, length } = fire(mood);
+      const n = meme.n + 1;
+      // A random animation each time (unless the admin locked one), lasting exactly as long as the sound.
+      setMeme({ n, mood, text: cue.text, effect: pickEffect(cue.effect), seconds: cue.seconds });
+      void length.then((s) => setMeme((m) => (m.n === n ? { ...m, seconds: s } : m)));
     }
   }
 
@@ -187,8 +192,8 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
               <button type="button" className="underline-offset-4 hover:underline" onClick={toggleMute} aria-pressed={muted}>{muted ? "Sound off" : "Sound on"}</button>
             </div>
           </div>
-          <MemePopup trigger={meme.n} mood={meme.mood} text={meme.text} />
-          <DealPopup trigger={won} points={wonPoints} title={c.title} text={dealText} />
+          <MemePopup trigger={meme.n} mood={meme.mood} text={meme.text} effect={meme.effect} seconds={meme.seconds} />
+          <DealPopup trigger={won} points={wonPoints} title={c.title} text={dealText} seconds={dealSecs} />
         </div>
       )}
     </Modal>

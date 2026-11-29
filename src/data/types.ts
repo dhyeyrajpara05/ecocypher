@@ -98,7 +98,11 @@ export type CueKey = "wrong" | "lastAttempt" | "outOfAttempts" | "correct";
  * What happens at one moment. `sound` is "none", "builtin:<name>" or "upload:<id>".
  * `text` is the big pop-up line (empty = the built-in line). `seconds` stops long clips early.
  */
-export interface Cue { sound: string; text: string; seconds: number }
+export interface Cue {
+  sound: string; text: string; seconds: number;
+  /** Wrong-flag animation: "random" (default) or one effect, see EFFECTS in sounds.ts. Ignored for "correct". */
+  effect?: string;
+}
 /** An admin-uploaded sound. The audio itself is stored separately and fetched on demand. */
 export interface SoundMeta { id: string; name: string; bytes: number; mime: string; addedAt: string }
 export interface Soundboard { cues: Record<CueKey, Cue>; sounds: SoundMeta[] }

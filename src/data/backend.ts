@@ -9,7 +9,7 @@
 import { hashFlag, hashPassword, passwordProblem, randomId, randomSalt, sameHash, tempPassword } from "./crypto";
 import { demoDB, emptyDB, makeUser } from "./seed";
 import { attemptsLeft, defaultFinals, eventStatus, finalStandings, releaseStatus, solves, unlockedHints, WAVE_SIZE } from "./scoring";
-import { BUILTIN_SOUNDS, CUE_KEYS, defaultSoundboard, MAX_SOUND_BYTES } from "./sounds";
+import { BUILTIN_SOUNDS, cleanEffect, CUE_KEYS, defaultSoundboard, MAX_SOUND_BYTES } from "./sounds";
 import type { BulkAction, Challenge, ChallengeFile, Finals, ChallengeType, Cue, CueKey, DB, Hint, NoticeLevel, Settings, SoundMeta, SubmitResult, Team, TesterChallenge, ThemeKey, User } from "./types";
 import { plainCipher, type Cipher } from "./vault";
 
@@ -196,13 +196,13 @@ function checkCue(cue: Cue, sounds: SoundMeta[]): Cue {
   const ok = sound === "none" || BUILTIN_SOUNDS.some((b) => b.ref === sound) || (sound.startsWith("upload:") && sounds.some((s) => `upload:${s.id}` === sound));
   if (!ok) throw new BackendError("That sound isn't on the soundboard any more.");
   const seconds = Math.min(30, Math.max(1, Math.round(Number(cue.seconds) || 4)));
-  return { sound, text: String(cue.text ?? "").trim().slice(0, 40), seconds };
+  return { sound, text: String(cue.text ?? "").trim().slice(0, 40), seconds, effect: cleanEffect(cue.effect) };
 }
 
 function cleanCues(cues: ChallengeInput["cues"]): Challenge["cues"] {
   if (!cues) return undefined;
   const out: NonNullable<Challenge["cues"]> = {};
-  for (const k of CUE_KEYS) { const c = cues[k]; if (c) out[k] = { sound: String(c.sound), text: String(c.text ?? "").trim().slice(0, 40), seconds: Math.min(30, Math.max(1, Math.round(Number(c.seconds) || 4))) }; }
+  for (const k of CUE_KEYS) { const c = cues[k]; if (c) out[k] = { sound: String(c.sound), text: String(c.text ?? "").trim().slice(0, 40), seconds: Math.min(30, Math.max(1, Math.round(Number(c.seconds) || 4))), effect: cleanEffect(c.effect) }; }
   return Object.keys(out).length ? out : undefined;
 }
 

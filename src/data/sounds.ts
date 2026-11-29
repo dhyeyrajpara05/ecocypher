@@ -34,3 +34,13 @@ export function cueFor(board: Soundboard, cues: Partial<Record<CueKey, Cue>> | u
 }
 
 export const MAX_SOUND_BYTES = 600 * 1024;
+
+/** Wrong-flag pop-up animations. "random" picks a different one each time. */
+export const EFFECTS: { id: string; name: string }[] = [
+  { id: "shark", name: "Shaking shark" },
+  { id: "bite", name: "Shark bite" },
+  { id: "wave", name: "Tidal wave" },
+  { id: "bubble", name: "Bubble pop" },
+  { id: "anchor", name: "Sinking anchor" },
+];
+export const cleanEffect = (e: unknown): string => (typeof e === "string" && EFFECTS.some((x) => x.id === e) ? e : "random");

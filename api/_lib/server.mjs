@@ -88,6 +88,14 @@ function defaultSoundboard() {
   };
 }
 var MAX_SOUND_BYTES = 600 * 1024;
+var EFFECTS = [
+  { id: "shark", name: "Shaking shark" },
+  { id: "bite", name: "Shark bite" },
+  { id: "wave", name: "Tidal wave" },
+  { id: "bubble", name: "Bubble pop" },
+  { id: "anchor", name: "Sinking anchor" }
+];
+var cleanEffect = (e) => typeof e === "string" && EFFECTS.some((x) => x.id === e) ? e : "random";
 
 // src/data/seed.ts
 var DEMO_ADMIN = { username: "admin", password: "EcoCypher@2026" };
@@ -527,14 +535,14 @@ function checkCue(cue, sounds) {
   const ok = sound === "none" || BUILTIN_SOUNDS.some((b) => b.ref === sound) || sound.startsWith("upload:") && sounds.some((s) => `upload:${s.id}` === sound);
   if (!ok) throw new BackendError("That sound isn't on the soundboard any more.");
   const seconds = Math.min(30, Math.max(1, Math.round(Number(cue.seconds) || 4)));
-  return { sound, text: String(cue.text ?? "").trim().slice(0, 40), seconds };
+  return { sound, text: String(cue.text ?? "").trim().slice(0, 40), seconds, effect: cleanEffect(cue.effect) };
 }
 function cleanCues(cues) {
   if (!cues) return void 0;
   const out = {};
   for (const k of CUE_KEYS) {
     const c = cues[k];
-    if (c) out[k] = { sound: String(c.sound), text: String(c.text ?? "").trim().slice(0, 40), seconds: Math.min(30, Math.max(1, Math.round(Number(c.seconds) || 4))) };
+    if (c) out[k] = { sound: String(c.sound), text: String(c.text ?? "").trim().slice(0, 40), seconds: Math.min(30, Math.max(1, Math.round(Number(c.seconds) || 4))), effect: cleanEffect(c.effect) };
   }
   return Object.keys(out).length ? out : void 0;
 }

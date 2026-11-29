@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isMuted, useOnBump } from "./Faaah";
 
 let ctx: AudioContext | null = null;
@@ -60,14 +60,17 @@ function Burst() {
 }
 
 /** Full-screen "DEAL!" celebration, shown once per correct flag. */
-export function DealPopup({ trigger, points, title, text }: { trigger: number; points: number; title: string; text?: string }) {
+export function DealPopup({ trigger, points, title, text, seconds = 2.6 }: { trigger: number; points: number; title: string; text?: string; seconds?: number }) {
   const [show, setShow] = useState(false);
   const reduce = useReducedMotion();
-  useOnBump(trigger, () => {
-    setShow(true);
-    const id = setTimeout(() => setShow(false), 2600);
+  const started = useRef(0);
+  useOnBump(trigger, () => { started.current = performance.now(); setShow(true); });
+  // Stays up exactly as long as the correct-flag sound plays.
+  useEffect(() => {
+    if (!show) return;
+    const id = setTimeout(() => setShow(false), Math.max(0, seconds * 1000 - (performance.now() - started.current) - 400));
     return () => clearTimeout(id);
-  });
+  }, [show, seconds, trigger]);
   return (
     <AnimatePresence>
       {show && (
