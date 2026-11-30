@@ -121,6 +121,7 @@ export class RemoteBackend implements Backend {
     triggerDownload(href, file.name);
     setTimeout(() => URL.revokeObjectURL(href), 5000);
   }
+  setGoldenAssignment(challengeId: string, teamId: string, setId: string | null) { return this.call<void>("setGoldenAssignment", challengeId, teamId, setId); }
   updateFinals(patch: Partial<Pick<Finals, "ctfWeight" | "pitchMax" | "judges" | "scores">>) { return this.call<void>("updateFinals", patch); }
   publishFinals(publish: boolean) { return this.call<void>("publishFinals", publish); }
   parseChallengeFile(text: string): ParsedFile { return parseChallengeText(text, this.state.types); }

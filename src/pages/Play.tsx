@@ -4,6 +4,7 @@ import { AgentNotice } from "../components/AgentNotice";
 import { EasterEggs } from "../components/EasterEggs";
 import { PythonWorkspace } from "../python/PythonWorkspace";
 import { DealPopup, playDeal } from "../components/Deal";
+import { GoldenPanel, GoldenReveal, Star } from "../components/Golden";
 import { MemePopup, pickEffect, playSound, preloadSound, useMute } from "../components/Faaah";
 import { cueFor, CUE_KEYS } from "../data/sounds";
 import type { CueKey } from "../data/types";
@@ -13,7 +14,7 @@ import { THEME_INFO, ThemeArt } from "../components/themes";
 import { CountUp, Empty, Modal, TypeChip, useToast, useRun } from "../components/ui";
 import { attemptsLeft, eventStatus, scoreboard, solveCounts, solves, unlockedHints, visibleChallenges, wrongAttempts } from "../data/scoring";
 import { useBackend, useDB, useNow, useUser } from "../data/store";
-import type { Challenge } from "../data/types";
+import type { Challenge, RewardSet } from "../data/types";
 import { ago, clock } from "../lib/format";
 
 function Coins() {
@@ -48,6 +49,7 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
   const [won, setWon] = useState(0);
   const [wonPoints, setWonPoints] = useState(0);
   const [dealText, setDealText] = useState("");
+  const [golden, setGolden] = useState<{ n: number; message: string; set: RewardSet | null }>({ n: 0, message: "", set: null });
   // Load this challenge's meme sounds as soon as it opens, so they play without delay.
   useEffect(() => { if (c) for (const k of CUE_KEYS) preloadSound(be.soundSrc(cueFor(db.soundboard, c.cues, k).sound)); }, [c?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Plays a moment's sound; returns its cue and how long the sound will last (for the pop-up). */
@@ -88,7 +90,14 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
     const r = await be.submitFlag(c.id, flag);
     setBusy(false);
     setMsg({ tone: r.correct ? "ok" : "bad", text: r.message });
-    if (r.correct && !r.alreadySolved) { setCelebrate((x) => x + 1); setFlag(""); setWonPoints(r.points ?? c.points); const f = fire("correct"); setDealText(f.cue.text); setDealSecs(f.cue.seconds); void f.length.then(setDealSecs); setWon((x) => x + 1); toast(`${c.title}: +${r.points} points for your team`, "ok"); }
+    if (r.correct && !r.alreadySolved) {
+      setCelebrate((x) => x + 1); setFlag(""); setWonPoints(r.points ?? c.points);
+      const f = fire("correct");
+      // A golden ticket gets its own gold reveal (which stays up for the downloads) instead of the usual "DEAL!".
+      if (r.golden) { const g = r.golden; setGolden((x) => ({ n: x.n + 1, message: g.message, set: g.set })); }
+      else { setDealText(f.cue.text); setDealSecs(f.cue.seconds); void f.length.then(setDealSecs); setWon((x) => x + 1); }
+      toast(`${c.title}: +${r.points} points for your team`, "ok");
+    }
     if (r.ok && !r.correct) {
       // Which moment is it? Uses the fresh data the server just sent back.
       const fresh = be.db().challenges.find((x) => x.id === c.id) ?? c;
@@ -127,6 +136,12 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
             </div>
           )}
           {c.python?.enabled && <PythonWorkspace key={c.id} c={c} />}
+          {c.golden?.enabled && solve && <GoldenPanel set={c.golden.sets[0] ?? null} />}
+          {c.golden?.enabled && !solve && (
+            <p className="mt-5 flex items-center gap-2 rounded-2xl border border-brass/50 bg-brass-100/70 px-4 py-3 text-[14px] text-deep/85">
+              <Star size={16} className="shrink-0 text-brass-600" /><span><b>Golden ticket.</b> Solving this also unlocks a reward for your team, not just points.</span>
+            </p>
+          )}
           {c.hints.length > 0 && (
             <div className="mt-6">
               <p className="label">Hints</p>
@@ -194,6 +209,7 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
           </div>
           <MemePopup trigger={meme.n} mood={meme.mood} text={meme.text} effect={meme.effect} seconds={meme.seconds} />
           <DealPopup trigger={won} points={wonPoints} title={c.title} text={dealText} seconds={dealSecs} />
+          <GoldenReveal trigger={golden.n} points={wonPoints} message={golden.message} set={golden.set} />
         </div>
       )}
     </Modal>
@@ -209,11 +225,13 @@ function Card({ c, solved, solvedBy, onOpen, fresh }: { c: Challenge; solved: bo
   const th = THEME_INFO[c.theme];
   return (
     <button onClick={onOpen}
-      className={`group relative flex h-full w-full flex-col overflow-hidden rounded-[22px] border text-left transition-[border-color,transform] duration-200 hover:-translate-y-0.5 ${solved ? "border-kelp/50" : "border-fin-200/80 hover:border-deep/30"}`}
+      className={`group relative flex h-full w-full flex-col overflow-hidden rounded-[22px] border text-left transition-[border-color,transform] duration-200 hover:-translate-y-0.5 ${c.golden?.enabled ? "border-2 border-brass shadow-[0_0_0_3px_#FBF0D2]" : solved ? "border-kelp/50" : "border-fin-200/80 hover:border-deep/30"}`}
       style={{ background: solved ? "#DCF1E8" : "#fff" }}>
       <span className="relative flex items-start justify-between gap-2 px-5 pb-3 pt-5" style={{ background: solved ? "transparent" : th.tint }}>
         <span>
-          <span className="block text-[12.5px] font-semibold" style={{ color: th.ink }}>{th.label}</span>
+          {c.golden?.enabled
+            ? <span className="inline-flex items-center gap-1 rounded-full bg-brass px-2 py-0.5 text-[11.5px] font-bold text-deep shadow-[2px_2px_0_#0B2A3C]"><Star size={11} />Golden ticket</span>
+            : <span className="block text-[12.5px] font-semibold" style={{ color: th.ink }}>{th.label}</span>}
           <span className="mt-1.5 block text-[17px] font-semibold leading-snug text-deep">{c.title}</span>
         </span>
         <span className="shrink-0 opacity-90 transition-transform duration-300 group-hover:rotate-[-6deg] group-hover:scale-105"><ThemeArt theme={c.theme} size={56} /></span>

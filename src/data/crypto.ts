@@ -28,7 +28,7 @@ export function randomSalt(): string {
 const PW_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 
 /** One unbiased random index below n (rejection sampling, no modulo bias). */
-function randomBelow(n: number): number {
+export function randomBelow(n: number): number {
   const limit = Math.floor(0x100000000 / n) * n, a = new Uint32Array(1);
   do crypto.getRandomValues(a); while (a[0] >= limit);
   return a[0] % n;

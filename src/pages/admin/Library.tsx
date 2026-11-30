@@ -26,13 +26,14 @@ function EditModal({ c, onClose }: { c: Challenge | null; onClose: () => void })
   const [error, setError] = useState("");
   if (c && seen !== c.id) {
     setSeen(c.id); setError("");
-    setV({ typeId: c.typeId, theme: c.theme, title: c.title, description: c.description, points: c.points, flag: "", caseSensitive: c.caseSensitive, files: c.files, hints: c.hints, maxAttempts: c.maxAttempts, cues: c.cues, python: c.python, hidden: c.hidden });
+    setV({ typeId: c.typeId, theme: c.theme, title: c.title, description: c.description, points: c.points, flag: "", caseSensitive: c.caseSensitive, files: c.files, hints: c.hints, maxAttempts: c.maxAttempts, cues: c.cues, python: c.python, hidden: c.hidden,
+      golden: c.golden ? { enabled: c.golden.enabled, message: c.golden.message, sets: c.golden.sets } : undefined });
   }
   return (
     <Modal open={!!c} onClose={() => { setSeen(null); onClose(); }} title={`Edit ${c?.title ?? ""}`} wide>
       {v && c && (
         <form onSubmit={async (e) => { e.preventDefault(); try { await be.saveChallenge(c.id, v); toast("Challenge saved", "ok"); setSeen(null); onClose(); } catch (err) { setError((err as Error).message); } }}>
-          <ChallengeFields idPrefix="edit" value={v} onChange={setV} editing />
+          <ChallengeFields idPrefix="edit" value={v} onChange={setV} editing challengeId={c.id} />
           {error && <p role="alert" className="mt-4 rounded-xl bg-coral-100 px-3.5 py-2.5 text-[14px] text-coral">{error}</p>}
           <div className="mt-5 flex justify-end gap-2"><button type="button" className="btn btn-line" onClick={onClose}>Cancel</button><button className="btn btn-kelp">Save changes</button></div>
         </form>

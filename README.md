@@ -85,6 +85,15 @@ pandas and the standard library (sqlite3, csv, json…). The challenge's own fil
 `files/`) are ready to open by name, e.g. `sqlite3.connect("plastic_trail.db")`. Each run has a 30-second
 limit and a Stop button. Code never reaches the server, and flags are still checked only on the server.
 
+### Golden ticket challenges
+
+Tick **Golden ticket** in the challenge editor to make a solve also hand the team a reward, such as its
+Shark Tank brief. Upload the reward files in one go: files are grouped into sets by the number in their
+name (`Set01_One-page.pdf` and `Set01_Two-page.pdf` become "Set 01"). When a team first solves the
+challenge it gets the set fixed for it under **Teams and their sets**, or else a random set no other team
+has, with a gold reveal instead of the usual "DEAL!". The reward stays downloadable in that challenge. Players only ever
+receive their own team's set, and only after solving; `/api/file` refuses every other set's files.
+
 ### Hints and attempts
 
 - Each challenge can have any number of hints, each with its own cost. Opening a hint takes that cost off the

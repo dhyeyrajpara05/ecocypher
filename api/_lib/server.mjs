@@ -416,6 +416,75 @@ function finalStandings(db, f = db.finals ?? defaultFinals()) {
   return rows;
 }
 
+// src/data/view.ts
+var omit = (o, keys) => {
+  const c = { ...o };
+  for (const k of keys) delete c[k];
+  return c;
+};
+var SECRET_USER = ["passwordHash", "passwordSalt"];
+var SECRET_CHALLENGE = ["flagHash", "flagSalt"];
+var publicUser = (u) => ({ id: u.id, displayName: u.displayName, role: u.role, teamId: u.teamId });
+var stubChallenge = (c) => ({
+  id: c.id,
+  waveId: c.waveId,
+  typeId: c.typeId,
+  theme: c.theme,
+  points: c.points,
+  releaseAt: c.releaseAt,
+  title: "",
+  description: "",
+  files: [],
+  hints: [],
+  maxAttempts: 0,
+  hidden: false,
+  caseSensitive: false
+});
+var publicSolve = (s) => ({ teamId: s.teamId, userId: s.userId, challengeId: s.challengeId, correct: true, at: s.at });
+function playerGolden(db, c, team) {
+  const g = c.golden;
+  const solved = !!team && db.submissions.some((s) => s.correct && s.teamId === team && s.challengeId === c.id);
+  const mine = solved ? g.sets.find((s) => s.id === g.assigned[team]) : void 0;
+  return { enabled: true, message: g.message, sets: mine ? [structuredClone(mine)] : [], assigned: mine ? { [team]: mine.id } : {} };
+}
+function publicView(db, me, now = /* @__PURE__ */ new Date()) {
+  const v = structuredClone(db);
+  delete v.tester;
+  if (me?.role === "admin") {
+    v.users = v.users.map((u) => omit(u, SECRET_USER));
+    v.challenges = v.challenges.map((c) => omit(c, SECRET_CHALLENGE));
+    return v;
+  }
+  const team = me?.teamId ?? null;
+  const t = now.getTime();
+  const frozen = db.settings.freezeAt && Date.parse(db.settings.freezeAt) <= t ? Date.parse(db.settings.freezeAt) : null;
+  const othersVisible = (teamId, at) => teamId === team || db.settings.scoreboardVisible && (frozen === null || Date.parse(at) <= frozen);
+  v.users = db.users.filter((u) => u.role === "player" || u.id === me?.id).map((u) => u.id === me?.id ? omit(u, [...SECRET_USER, "issuedPassword"]) : publicUser(u));
+  const started = eventStatus(db, now) !== "not-started";
+  const live = started ? db.challenges.filter((c) => !c.hidden && releaseStatus(c, now) === "live") : [];
+  v.challenges = me ? live.map((c) => {
+    const open = team ? unlockedHints(db, team, c.id) : /* @__PURE__ */ new Set();
+    const out = { ...omit(c, [...SECRET_CHALLENGE, "golden"]), hints: c.hints.map((h, i) => ({ cost: h.cost, text: open.has(i) ? h.text : "" })) };
+    if (c.golden?.enabled) out.golden = playerGolden(db, c, team);
+    return out;
+  }) : live.map(stubChallenge);
+  const liveIds = new Set(live.map((c) => c.id));
+  v.submissions = db.submissions.filter((s) => liveIds.has(s.challengeId) && othersVisible(s.teamId, s.at) && (s.correct || team !== null && s.teamId === team)).map((s) => team !== null && s.teamId === team ? { ...s } : publicSolve(s));
+  const archived = new Set(db.challenges.filter((c) => c.archivedAt).map((c) => c.id));
+  v.hintUnlocks = db.hintUnlocks.filter((h) => !archived.has(h.challengeId) && othersVisible(h.teamId, h.at)).map((h) => team !== null && h.teamId === team ? { ...h } : { teamId: h.teamId, challengeId: h.challengeId, index: h.index, cost: h.cost, at: h.at });
+  if (db.finals?.published && db.finals.snapshot) {
+    v.finals = { ctfWeight: db.finals.ctfWeight, pitchMax: db.finals.pitchMax, judges: [], scores: {}, published: true, publishedAt: db.finals.publishedAt, snapshot: db.finals.snapshot };
+  } else delete v.finals;
+  const liveWaves = new Set(live.map((c) => c.waveId).filter(Boolean));
+  v.waves = db.waves.filter((w) => liveWaves.has(w.id));
+  return v;
+}
+function viewChangeTimes(db) {
+  const out = db.challenges.map((c) => c.releaseAt).filter((r) => !!r);
+  if (db.settings.freezeAt) out.push(db.settings.freezeAt);
+  return out;
+}
+
 // src/data/vault.ts
 var plainCipher = { seal: async (s) => s, open: async (s) => s };
 
@@ -545,6 +614,28 @@ function cleanCues(cues) {
     if (c) out[k] = { sound: String(c.sound), text: String(c.text ?? "").trim().slice(0, 40), seconds: Math.min(30, Math.max(1, Math.round(Number(c.seconds) || 4))), effect: cleanEffect(c.effect) };
   }
   return Object.keys(out).length ? out : void 0;
+}
+function cleanGolden(input, existing) {
+  if (!input) return existing;
+  const ids = /* @__PURE__ */ new Set();
+  const sets = (Array.isArray(input.sets) ? input.sets : []).slice(0, 50).map((s, i) => {
+    let id = /^rs-[a-z0-9]{4,16}$/.test(String(s?.id)) && !ids.has(String(s.id)) ? String(s.id) : randomId("rs-");
+    while (ids.has(id)) id = randomId("rs-");
+    ids.add(id);
+    const files = (Array.isArray(s?.files) ? s.files : []).map((f) => ({ name: String(f?.name ?? "").trim().slice(0, 100), url: String(f?.url ?? "").trim() })).filter((f) => f.name && f.url).slice(0, 10);
+    return { id, label: String(s?.label ?? "").trim().slice(0, 60) || `Set ${i + 1}`, files };
+  });
+  const assigned = {};
+  for (const [team, set] of Object.entries(existing?.assigned ?? {})) if (ids.has(set)) assigned[team] = set;
+  if (!input.enabled && !sets.length) return void 0;
+  return { enabled: !!input.enabled, message: String(input.message ?? "").trim().slice(0, 80), sets, assigned };
+}
+function drawGoldenSet(g, teamId) {
+  const fixed = g.sets.find((s) => s.id === g.assigned[teamId]);
+  if (fixed) return fixed;
+  const taken = new Set(Object.values(g.assigned));
+  const free = g.sets.filter((s) => !taken.has(s.id));
+  return free.length ? free[randomBelow(free.length)] : null;
 }
 var MAX_FILE_BYTES = 3 * 1024 * 1024;
 var FILE_URL = "/api/file?id=";
@@ -706,8 +797,20 @@ var LocalBackend = class {
       return { ok: false, correct: false, message: "Too many attempts. Wait a minute and try again." };
     }
     const correct = sameHash(await hashFlag(value, c.flagSalt, c.caseSensitive), c.flagHash);
-    this.commit((x) => x.submissions.push({ id: randomId("s-"), userId: u.id, teamId: u.teamId, challengeId: c.id, value: correct ? "(correct flag)" : value.trim().slice(0, 100), correct, at: (/* @__PURE__ */ new Date()).toISOString() }));
-    return correct ? { ok: true, correct: true, points: c.points, message: `Deal! The sharks invested ${c.points} points in your team.` } : { ok: true, correct: false, message: "Not quite. That flag isn't right." };
+    const golden = correct && c.golden?.enabled ? drawGoldenSet(c.golden, u.teamId) : null;
+    this.commit((x) => {
+      x.submissions.push({ id: randomId("s-"), userId: u.id, teamId: u.teamId, challengeId: c.id, value: correct ? "(correct flag)" : value.trim().slice(0, 100), correct, at: (/* @__PURE__ */ new Date()).toISOString() });
+      const g = golden && x.challenges.find((y) => y.id === c.id)?.golden;
+      if (g) g.assigned[u.teamId] = golden.id;
+    });
+    if (!correct) return { ok: true, correct: false, message: "Not quite. That flag isn't right." };
+    return {
+      ok: true,
+      correct: true,
+      points: c.points,
+      message: `Deal! The sharks invested ${c.points} points in your team.`,
+      ...c.golden?.enabled ? { golden: { message: c.golden.message, set: golden } } : {}
+    };
   }
   /** Opens a hint for the whole team. Its cost comes off the team's score straight away. */
   async unlockHint(challengeId, index) {
@@ -806,6 +909,7 @@ var LocalBackend = class {
       maxAttempts: Math.round(rest.maxAttempts) || 0,
       cues: cleanCues(rest.cues),
       python: rest.python?.enabled ? { enabled: true, starter: String(rest.python.starter ?? "").slice(0, 2e4) } : void 0,
+      golden: cleanGolden(rest.golden, existing?.golden),
       waveId,
       releaseAt,
       flagSalt,
@@ -862,6 +966,24 @@ var LocalBackend = class {
       else d.challenges.push(c);
     });
     return c;
+  }
+  /** Fixes (or with null, clears) the reward set a team gets from a golden-ticket challenge. Works before or after the team solves. */
+  async setGoldenAssignment(challengeId, teamId, setId) {
+    this.requireAdmin();
+    const c = this.state.challenges.find((x) => x.id === challengeId);
+    if (!c?.golden) throw new BackendError("That challenge has no golden ticket.");
+    if (!this.state.teams.some((t) => t.id === teamId)) throw new BackendError("That team no longer exists.");
+    if (setId !== null) {
+      const set = c.golden.sets.find((s) => s.id === setId);
+      if (!set) throw new BackendError("That reward set no longer exists.");
+      const other = Object.entries(c.golden.assigned).find(([t, s]) => s === setId && t !== teamId);
+      if (other) throw new BackendError(`"${set.label}" already belongs to ${this.state.teams.find((t) => t.id === other[0])?.name ?? "another team"}. Clear that team first.`);
+    }
+    this.commit((d) => {
+      const g = d.challenges.find((x) => x.id === challengeId).golden;
+      if (setId === null) delete g.assigned[teamId];
+      else g.assigned[teamId] = setId;
+    });
   }
   async setRelease(id, releaseAt) {
     this.requireAdmin();
@@ -1005,7 +1127,7 @@ var LocalBackend = class {
     }
     const id = file.url.slice(FILE_URL.length);
     const me = this.currentUser();
-    const allowed = me?.role === "admin" || !!me && this.state.challenges.some((c) => c.files.some((f2) => f2.url === file.url) && !c.hidden && releaseStatus(c) === "live" && eventStatus(this.state) !== "not-started");
+    const allowed = me?.role === "admin" || !!me && publicView(this.state, me).challenges.some((c) => c.files.some((f2) => f2.url === file.url) || c.golden?.sets.some((s) => s.files.some((f2) => f2.url === file.url)));
     if (!allowed) throw new BackendError("That file isn't available.");
     const raw = this.storage.getItem(`ecocypher:file:${id}`);
     if (!raw) throw new BackendError("That file isn't available in this browser.");
@@ -1163,6 +1285,7 @@ var LocalBackend = class {
     this.commit((d) => {
       d.teams = d.teams.filter((t) => t.id !== id);
       d.users = d.users.filter((u) => u.teamId !== id);
+      for (const c of d.challenges) if (c.golden) delete c.golden.assigned[id];
       d.submissions = d.submissions.filter((s) => s.teamId !== id);
       d.hintUnlocks = d.hintUnlocks.filter((h) => h.teamId !== id);
     });
@@ -1264,67 +1387,6 @@ var LocalBackend = class {
   }
 };
 
-// src/data/view.ts
-var omit = (o, keys) => {
-  const c = { ...o };
-  for (const k of keys) delete c[k];
-  return c;
-};
-var SECRET_USER = ["passwordHash", "passwordSalt"];
-var SECRET_CHALLENGE = ["flagHash", "flagSalt"];
-var publicUser = (u) => ({ id: u.id, displayName: u.displayName, role: u.role, teamId: u.teamId });
-var stubChallenge = (c) => ({
-  id: c.id,
-  waveId: c.waveId,
-  typeId: c.typeId,
-  theme: c.theme,
-  points: c.points,
-  releaseAt: c.releaseAt,
-  title: "",
-  description: "",
-  files: [],
-  hints: [],
-  maxAttempts: 0,
-  hidden: false,
-  caseSensitive: false
-});
-var publicSolve = (s) => ({ teamId: s.teamId, userId: s.userId, challengeId: s.challengeId, correct: true, at: s.at });
-function publicView(db, me, now = /* @__PURE__ */ new Date()) {
-  const v = structuredClone(db);
-  delete v.tester;
-  if (me?.role === "admin") {
-    v.users = v.users.map((u) => omit(u, SECRET_USER));
-    v.challenges = v.challenges.map((c) => omit(c, SECRET_CHALLENGE));
-    return v;
-  }
-  const team = me?.teamId ?? null;
-  const t = now.getTime();
-  const frozen = db.settings.freezeAt && Date.parse(db.settings.freezeAt) <= t ? Date.parse(db.settings.freezeAt) : null;
-  const othersVisible = (teamId, at) => teamId === team || db.settings.scoreboardVisible && (frozen === null || Date.parse(at) <= frozen);
-  v.users = db.users.filter((u) => u.role === "player" || u.id === me?.id).map((u) => u.id === me?.id ? omit(u, [...SECRET_USER, "issuedPassword"]) : publicUser(u));
-  const started = eventStatus(db, now) !== "not-started";
-  const live = started ? db.challenges.filter((c) => !c.hidden && releaseStatus(c, now) === "live") : [];
-  v.challenges = me ? live.map((c) => {
-    const open = team ? unlockedHints(db, team, c.id) : /* @__PURE__ */ new Set();
-    return { ...omit(c, SECRET_CHALLENGE), hints: c.hints.map((h, i) => ({ cost: h.cost, text: open.has(i) ? h.text : "" })) };
-  }) : live.map(stubChallenge);
-  const liveIds = new Set(live.map((c) => c.id));
-  v.submissions = db.submissions.filter((s) => liveIds.has(s.challengeId) && othersVisible(s.teamId, s.at) && (s.correct || team !== null && s.teamId === team)).map((s) => team !== null && s.teamId === team ? { ...s } : publicSolve(s));
-  const archived = new Set(db.challenges.filter((c) => c.archivedAt).map((c) => c.id));
-  v.hintUnlocks = db.hintUnlocks.filter((h) => !archived.has(h.challengeId) && othersVisible(h.teamId, h.at)).map((h) => team !== null && h.teamId === team ? { ...h } : { teamId: h.teamId, challengeId: h.challengeId, index: h.index, cost: h.cost, at: h.at });
-  if (db.finals?.published && db.finals.snapshot) {
-    v.finals = { ctfWeight: db.finals.ctfWeight, pitchMax: db.finals.pitchMax, judges: [], scores: {}, published: true, publishedAt: db.finals.publishedAt, snapshot: db.finals.snapshot };
-  } else delete v.finals;
-  const liveWaves = new Set(live.map((c) => c.waveId).filter(Boolean));
-  v.waves = db.waves.filter((w) => liveWaves.has(w.id));
-  return v;
-}
-function viewChangeTimes(db) {
-  const out = db.challenges.map((c) => c.releaseAt).filter((r) => !!r);
-  if (db.settings.freezeAt) out.push(db.settings.freezeAt);
-  return out;
-}
-
 // src/server/engine.ts
 var METHODS = /* @__PURE__ */ new Set([
   "login",
@@ -1366,7 +1428,8 @@ var METHODS = /* @__PURE__ */ new Set([
   "bulkChallenges",
   "uploadFile",
   "updateFinals",
-  "publishFinals"
+  "publishFinals",
+  "setGoldenAssignment"
 ]);
 var ADMIN_ONLY = /* @__PURE__ */ new Set(["loadDemo"]);
 var TOKEN_HOURS = 8;
@@ -1504,7 +1567,7 @@ async function getFile(kv2, env, token, id) {
   const me = await verify(env, db, token);
   if (!me) return { status: 401, body: { error: "Log in to download challenge files." } };
   const url = FILE_URL + id;
-  const allowed = me.role === "admin" || publicView(db, me).challenges.some((c) => c.files.some((f2) => f2.url === url));
+  const allowed = me.role === "admin" || publicView(db, me).challenges.some((c) => c.files.some((f2) => f2.url === url) || !!c.golden?.sets.some((r) => r.files.some((f2) => f2.url === url)));
   if (!allowed) return notFound;
   const raw = await kv2.getBlob(`file:${id}`);
   if (!raw) return notFound;
