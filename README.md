@@ -101,4 +101,4 @@ title,type,theme,points,flag,description,hint,hint_cost,attempts,files
 
 `type` is one of your four type names; `theme` is plastics, energy, water, ewaste, food or climate; `files` is
 `name|url;name|url`. `hint_cost` is the points a team loses when it opens the hint (0 = free). `attempts` is the
-number of wrong guesses each team gets (0 = unlimited). Add more hints, or more attempts, in the challenge editor. Put challenge files in `public/files/` and link them as `files/<name>`.
+number of wrong guesses each team gets (0 = unlimited). Add more hints, or more attempts, in the challenge editor. Never put challenge handouts in `public/` (this repo and site are public). Upload them on the challenge (Private file, up to 3 MB): `/api/file` gives a handout only to the admin or a team that can currently see that challenge.

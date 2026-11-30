@@ -70,7 +70,7 @@ export function ChallengeFields({ value, onChange, idPrefix, editing = false }: 
           <PrivateUpload onAdd={(f) => set("files", [...value.files, f])} />
           <button type="button" className="btn btn-line btn-sm" onClick={() => set("files", [...value.files, { name: "", url: "" }])}>Add a file link</button>
         </div>
-        <p className="mt-1.5 text-[13px] text-deep/60">Uploads (up to 3 MB) stay off the public site: they download only for logged-in teams once the challenge is live, and on the testing page. Links to files/… in the repo are public to anyone.</p>
+        <p className="mt-1.5 text-[13px] text-deep/60">Uploads (up to 3 MB) stay off the public site: they download only for logged-in teams once the challenge is live (and for the admin). Never link handouts from the public repo.</p>
       </div>
       <div className="sm:col-span-6 rounded-xl border border-fin-200 px-4 py-3">
         <label className="flex items-center gap-2 text-[14px] font-semibold">
