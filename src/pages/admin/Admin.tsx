@@ -10,6 +10,7 @@ import Soundboard from "./Soundboard";
 import Archive from "./Archive";
 import Finals from "./Finals";
 import { NotificationsAdmin, Settings, Submissions } from "./Misc";
+import MyPassword from "./MyPassword";
 
 const ICONS: Record<string, JSX.Element> = {
   dash: <path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z" />,
@@ -21,6 +22,7 @@ const ICONS: Record<string, JSX.Element> = {
   bell: <path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0" />,
   subs: <path d="M5 4h14v16H5zM9 9h6M9 13h6M9 17h3" />,
   sound: <path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" />,
+  lock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
   gear: <><circle cx="12" cy="12" r="3" /><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z" /></>,
 };
 
@@ -35,6 +37,7 @@ const NAV: [string, string, string][] = [
   ["submissions", "Submissions", "subs"],
   ["finals", "Final results", "trophy"],
   ["settings", "Settings", "gear"],
+  ["password", "My password", "lock"],
 ];
 
 export default function Admin() {
@@ -64,7 +67,6 @@ export default function Admin() {
           <p className="text-white">{user?.displayName}</p>
           <div className="mt-2 flex gap-2">
             <NavLink className="text-aqua/75 underline-offset-4 hover:underline" to="/scoreboard">Scoreboard</NavLink>
-            <NavLink className="text-aqua/75 underline-offset-4 hover:underline" to="/all-challenge-view">Testing page</NavLink>
             <button className="text-aqua/75 underline-offset-4 hover:underline" onClick={() => { be.logout(); nav("/"); }}>Log out</button>
           </div>
         </div>
@@ -90,6 +92,7 @@ export default function Admin() {
             <Route path="soundboard" element={<Soundboard />} />
             <Route path="submissions" element={<Submissions />} />
             <Route path="settings" element={<Settings />} />
+            <Route path="password" element={<MyPassword />} />
             <Route path="*" element={<Navigate to="" replace />} />
           </Routes>
         </main>

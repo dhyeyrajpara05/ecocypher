@@ -155,10 +155,8 @@ export interface DB {
   hintUnlocks: HintUnlock[];
   notifications: Notification[];
   demo: boolean;
-  /** Password for the /all-challenge-view testing page (hash only). null/absent = Admin only. */
+  /** Left over from the removed testing page in older saved data; never sent to anyone. */
   tester?: { passwordHash: string; passwordSalt: string } | null;
-  /** Sent to the admin instead of `tester`: whether a testing password is set. */
-  testerEnabled?: boolean;
   /** Final results (CTF + Shark Tank pitch). Players only receive it once the admin publishes it. */
   finals?: Finals;
 }
@@ -222,23 +220,5 @@ export interface SubmitResult {
   message: string;
 }
 
-/** One challenge as shown on the testing page: everything except the flag. */
-export interface TesterChallenge {
-  id: string;
-  title: string;
-  typeId: string;
-  theme: ThemeKey;
-  points: number;
-  status: ReleaseStatus;
-  hidden: boolean;
-  description: string;
-  hints: Hint[];
-  files: ChallengeFile[];
-  maxAttempts: number;
-  caseSensitive: boolean;
-  waveNumber: number | null;
-  releaseAt: string | null;
-  solves: number;
-}
 
 export type BulkAction = "release" | "schedule" | "unpublish" | "archive" | "restore" | "delete";

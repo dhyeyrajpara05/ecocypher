@@ -5,7 +5,7 @@ import type { KV } from "./kv";
 declare const process: { env: Record<string, string | undefined> };
 declare const Buffer: { from(b: Uint8Array): unknown };
 
-export interface Req { method: string; path: string; query: URLSearchParams; auth: string | null; body: unknown; tester?: string | null }
+export interface Req { method: string; path: string; query: URLSearchParams; auth: string | null; body: unknown }
 
 export async function handle(kv: KV, env: Env, req: Req): Promise<Reply> {
   const token = req.auth?.startsWith("Bearer ") ? req.auth.slice(7) : null;
@@ -18,7 +18,7 @@ export async function handle(kv: KV, env: Env, req: Req): Promise<Reply> {
       return s.status === 200 ? { status: 200, raw: { mime: s.mime!, bytes: s.bytes! } } : { status: 404, body: { error: "Sound not found." } };
     }
     if (req.path.endsWith("/api/file") && req.method === "GET") {
-      return await getFile(kv, env, token, req.query.get("id") ?? "", req.tester ?? null);
+      return await getFile(kv, env, token, req.query.get("id") ?? "");
     }
     if (req.path.endsWith("/api/rpc") && req.method === "POST") {
       const b = (typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body ?? {}) as { method?: string; args?: unknown[] };
@@ -38,12 +38,10 @@ export function nodeHandler(getKV: () => KV) {
   }) => {
     const url = new URL(req.url ?? "/", "http://x");
     const auth = req.headers.authorization;
-    const tester = req.headers["x-tester-password"];
     let out: Reply;
     try {
       out = await handle(getKV(), process.env as Env, {
         method: req.method ?? "GET", path: url.pathname, query: url.searchParams, auth: Array.isArray(auth) ? auth[0] : auth ?? null, body: req.body,
-        tester: Array.isArray(tester) ? tester[0] : tester ?? null,
       });
     } catch (e) { console.error(e); out = { status: 500, body: { error: "Server error. Try again in a moment." } }; }
     res.setHeader("X-Content-Type-Options", "nosniff");

@@ -195,11 +195,8 @@ describe("login and testing-password limits", () => {
     expect((await call(t, "changePassword", DEMO_ADMIN.password, "Tidal-Kelp-7392")).status).toBe(200);
   }, 60_000);
 
-  it("rejects a testing password shorter than 12 characters and locks out wrong guesses", async () => {
+  it("has no testing page: its actions are refused", async () => {
     const a = await adminToken();
-    expect((await call(a, "setTesterPassword", "short")).status).toBe(400);
-    expect((await call(a, "setTesterPassword", "a-long-testing-password")).status).toBe(200);
-    for (let i = 0; i < 10; i++) expect((await call(null, "testerChallenges", "nope-nope-nope")).status).toBe(400);
-    expect((await call(null, "testerChallenges", "a-long-testing-password")).status).toBe(429);
+    for (const m of ["setTesterPassword", "testerChallenges", "testerCheckFlag"]) expect((await call(a, m, "a-long-testing-password")).status).toBe(400);
   }, 60_000);
 });

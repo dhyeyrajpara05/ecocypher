@@ -21,14 +21,13 @@ const METHODS = new Set([
   "createTeam", "importTeams", "renameTeam", "deleteTeam", "addMember", "resetPassword", "setPassword", "deleteUser",
   "postNotification", "deleteNotification", "exportJSON", "importJSON", "startFresh", "loadDemo",
   "updateCue", "uploadSound", "deleteSound",
-  "bulkChallenges", "uploadFile", "updateFinals", "publishFinals", "testerChallenges", "testerCheckFlag", "setTesterPassword",
+  "bulkChallenges", "uploadFile", "updateFinals", "publishFinals",
 ]);
 const ADMIN_ONLY = new Set(["loadDemo"]);
 const TOKEN_HOURS = 8;
 /** Wrong-password limits. Counters live in their own database entries so a guess never rewrites the event data. */
 const LOCK_MS = 5 * 60_000;
 const ACCOUNT_MAX_MISSES = 5;
-const TESTER_MAX_MISSES = 10;
 const MUST_CHANGE_ALLOWED = new Set(["changePassword", "login", "loginMember"]);
 const lockKey = (s: string) => `lock:${s.toLowerCase().replace(/[^a-z0-9._@-]/g, "_").slice(0, 80)}`;
 
@@ -148,30 +147,19 @@ export async function getSound(kv: KV, id: string): Promise<{ status: number; mi
 
 const fromB64 = (b: string) => { const bin = atob(b); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
 
-async function testerOk(db: DB, password: string | null) {
-  return !!db.tester && !!password && sameHash(await hashPassword(password, db.tester.passwordSalt), db.tester.passwordHash);
-}
-
 /**
- * GET /api/file?id=… with the player's Bearer token (or the testing password in X-Tester-Password).
- * A private handout is only served to the admin, a tester, or a logged-in player who can currently see
+ * GET /api/file?id=… with the player's Bearer token.
+ * A private handout is only served to the admin or a logged-in player who can currently see
  * a challenge that links to it, so handouts never leak before release and never sit in the public repo.
  */
-export async function getFile(kv: KV, env: Env, token: string | null, id: string, testerPassword: string | null): Promise<Reply> {
+export async function getFile(kv: KV, env: Env, token: string | null, id: string): Promise<Reply> {
   const notFound: Reply = { status: 404, body: { error: "That file isn't available." } };
   if (!/^f[a-z0-9]{8,20}$/.test(id)) return notFound;
   const { db } = await load(kv, env);
   const me = await verify(env, db, token);
-  let tester = false;
-  if (!me && testerPassword) {
-    const mins = await lockedMinutes(kv, lockKey("tester"));
-    if (mins > 0) return lockedReply(mins);
-    tester = await testerOk(db, testerPassword);
-    if (tester) await kv.delBlob(lockKey("tester")); else await recordMiss(kv, lockKey("tester"), TESTER_MAX_MISSES);
-  }
-  if (!me && !tester) return { status: 401, body: { error: "Log in to download challenge files." } };
+  if (!me) return { status: 401, body: { error: "Log in to download challenge files." } };
   const url = FILE_URL + id;
-  const allowed = tester || me?.role === "admin" || publicView(db, me).challenges.some((c) => c.files.some((f) => f.url === url));
+  const allowed = me.role === "admin" || publicView(db, me).challenges.some((c) => c.files.some((f) => f.url === url));
   if (!allowed) return notFound;
   const raw = await kv.getBlob(`file:${id}`);
   if (!raw) return notFound;
@@ -191,20 +179,6 @@ export async function rpc(kv: KV, env: Env, token: string | null, method: string
     if (r.status === 400) await recordMiss(kv, key, ACCOUNT_MAX_MISSES);
     else if (r.status === 200) await kv.delBlob(key);
     return r;
-  }
-  // Testing page: the same idea for the testing password (admins skip it).
-  if (method === "testerChallenges" || method === "testerCheckFlag") {
-    const { db } = await load(kv, env);
-    const me = await verify(env, db, token);
-    if (me?.role !== "admin") {
-      const key = lockKey("tester");
-      const mins = await lockedMinutes(kv, key);
-      if (mins > 0) return lockedReply(mins);
-      const r = await rpcCore(kv, env, token, method, args);
-      if (r.status === 400 && (r.body as { error?: string }).error === "Wrong testing password.") await recordMiss(kv, key, TESTER_MAX_MISSES);
-      else if (r.status === 200) await kv.delBlob(key);
-      return r;
-    }
   }
   // Sounds: the audio goes into its own database entry; only its details go into the main data.
   if (method === "uploadSound" || method === "deleteSound") {

@@ -998,75 +998,19 @@ var LocalBackend = class {
     }
     return { name: meta.name, url: FILE_URL + meta.id };
   }
-  async downloadFile(file, testerPassword) {
+  async downloadFile(file) {
     if (!isPrivateFile(file.url)) {
       window.open(file.url, "_blank", "noopener");
       return;
     }
     const id = file.url.slice(FILE_URL.length);
     const me = this.currentUser();
-    const allowed = me?.role === "admin" || testerPassword !== void 0 && await this.testerOk(testerPassword) || !!me && this.state.challenges.some((c) => c.files.some((f2) => f2.url === file.url) && !c.hidden && releaseStatus(c) === "live" && eventStatus(this.state) !== "not-started");
+    const allowed = me?.role === "admin" || !!me && this.state.challenges.some((c) => c.files.some((f2) => f2.url === file.url) && !c.hidden && releaseStatus(c) === "live" && eventStatus(this.state) !== "not-started");
     if (!allowed) throw new BackendError("That file isn't available.");
     const raw = this.storage.getItem(`ecocypher:file:${id}`);
     if (!raw) throw new BackendError("That file isn't available in this browser.");
     const f = JSON.parse(raw);
     triggerDownload(f.dataUrl, file.name || f.name);
-  }
-  async testerOk(password) {
-    const t = this.state.tester;
-    return !!t && typeof password === "string" && !!password && sameHash(await hashPassword(password, t.passwordSalt), t.passwordHash);
-  }
-  async requireTester(password) {
-    if (this.currentUser()?.role === "admin") return;
-    if (!await this.testerOk(password)) throw new BackendError("Wrong testing password.");
-  }
-  async testerChallenges(password) {
-    await this.requireTester(password);
-    const d = this.state;
-    const solvedBy = (id) => new Set(d.submissions.filter((s) => s.challengeId === id && s.correct).map((s) => s.teamId)).size;
-    return d.challenges.map((c) => ({
-      id: c.id,
-      title: c.title,
-      typeId: c.typeId,
-      theme: c.theme,
-      points: c.points,
-      status: releaseStatus(c),
-      hidden: c.hidden,
-      description: c.description,
-      hints: c.hints.map((h) => ({ ...h })),
-      files: c.files.map((f) => ({ ...f })),
-      maxAttempts: c.maxAttempts,
-      caseSensitive: c.caseSensitive,
-      waveNumber: d.waves.find((w) => w.id === c.waveId)?.number ?? null,
-      releaseAt: c.releaseAt,
-      solves: solvedBy(c.id)
-    }));
-  }
-  async testerCheckFlag(password, challengeId, value) {
-    await this.requireTester(password);
-    const c = this.state.challenges.find((x) => x.id === challengeId);
-    if (!c) throw new BackendError("That challenge no longer exists.");
-    const v = typeof value === "string" ? value.trim() : "";
-    if (!v) throw new BackendError("Type a flag first.");
-    if (v.length > 500) throw new BackendError("That flag is far too long.");
-    return { correct: sameHash(await hashFlag(v, c.flagSalt, c.caseSensitive), c.flagHash) };
-  }
-  async setTesterPassword(password) {
-    this.requireAdmin();
-    const pw = typeof password === "string" ? password : "";
-    if (!pw) {
-      this.commit((d) => {
-        d.tester = null;
-      });
-      return;
-    }
-    if (pw.length < 12) throw new BackendError("Use at least 12 characters for the testing password.");
-    if (pw.length > 200) throw new BackendError("That password is too long.");
-    const salt = randomSalt();
-    const hash = await hashPassword(pw, salt);
-    this.commit((d) => {
-      d.tester = { passwordHash: hash, passwordSalt: salt };
-    });
   }
   async updateFinals(patch) {
     this.requireAdmin();
@@ -1306,7 +1250,6 @@ var LocalBackend = class {
     d.settings = { ...old.settings, startsAt: null, endsAt: null, freezeAt: null };
     d.types = old.types;
     d.soundboard = old.soundboard;
-    d.tester = old.tester ?? null;
     if (old.finals) d.finals = { ...old.finals, scores: {}, published: false, publishedAt: null, snapshot: null };
     this.state = d;
     this.persist();
@@ -1352,7 +1295,6 @@ function publicView(db, me, now = /* @__PURE__ */ new Date()) {
   if (me?.role === "admin") {
     v.users = v.users.map((u) => omit(u, SECRET_USER));
     v.challenges = v.challenges.map((c) => omit(c, SECRET_CHALLENGE));
-    v.testerEnabled = !!db.tester;
     return v;
   }
   const team = me?.teamId ?? null;
@@ -1424,16 +1366,12 @@ var METHODS = /* @__PURE__ */ new Set([
   "bulkChallenges",
   "uploadFile",
   "updateFinals",
-  "publishFinals",
-  "testerChallenges",
-  "testerCheckFlag",
-  "setTesterPassword"
+  "publishFinals"
 ]);
 var ADMIN_ONLY = /* @__PURE__ */ new Set(["loadDemo"]);
 var TOKEN_HOURS = 8;
 var LOCK_MS = 5 * 6e4;
 var ACCOUNT_MAX_MISSES = 5;
-var TESTER_MAX_MISSES = 10;
 var MUST_CHANGE_ALLOWED = /* @__PURE__ */ new Set(["changePassword", "login", "loginMember"]);
 var lockKey = (s) => `lock:${s.toLowerCase().replace(/[^a-z0-9._@-]/g, "_").slice(0, 80)}`;
 async function lockedMinutes(kv2, key) {
@@ -1559,25 +1497,14 @@ var fromB64 = (b) => {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 };
-async function testerOk(db, password) {
-  return !!db.tester && !!password && sameHash(await hashPassword(password, db.tester.passwordSalt), db.tester.passwordHash);
-}
-async function getFile(kv2, env, token, id, testerPassword) {
+async function getFile(kv2, env, token, id) {
   const notFound = { status: 404, body: { error: "That file isn't available." } };
   if (!/^f[a-z0-9]{8,20}$/.test(id)) return notFound;
   const { db } = await load(kv2, env);
   const me = await verify(env, db, token);
-  let tester = false;
-  if (!me && testerPassword) {
-    const mins = await lockedMinutes(kv2, lockKey("tester"));
-    if (mins > 0) return lockedReply(mins);
-    tester = await testerOk(db, testerPassword);
-    if (tester) await kv2.delBlob(lockKey("tester"));
-    else await recordMiss(kv2, lockKey("tester"), TESTER_MAX_MISSES);
-  }
-  if (!me && !tester) return { status: 401, body: { error: "Log in to download challenge files." } };
+  if (!me) return { status: 401, body: { error: "Log in to download challenge files." } };
   const url = FILE_URL + id;
-  const allowed = tester || me?.role === "admin" || publicView(db, me).challenges.some((c) => c.files.some((f2) => f2.url === url));
+  const allowed = me.role === "admin" || publicView(db, me).challenges.some((c) => c.files.some((f2) => f2.url === url));
   if (!allowed) return notFound;
   const raw = await kv2.getBlob(`file:${id}`);
   if (!raw) return notFound;
@@ -1594,19 +1521,6 @@ async function rpc(kv2, env, token, method, args) {
     if (r.status === 400) await recordMiss(kv2, key, ACCOUNT_MAX_MISSES);
     else if (r.status === 200) await kv2.delBlob(key);
     return r;
-  }
-  if (method === "testerChallenges" || method === "testerCheckFlag") {
-    const { db } = await load(kv2, env);
-    const me = await verify(env, db, token);
-    if (me?.role !== "admin") {
-      const key = lockKey("tester");
-      const mins = await lockedMinutes(kv2, key);
-      if (mins > 0) return lockedReply(mins);
-      const r = await rpcCore(kv2, env, token, method, args);
-      if (r.status === 400 && r.body.error === "Wrong testing password.") await recordMiss(kv2, key, TESTER_MAX_MISSES);
-      else if (r.status === 200) await kv2.delBlob(key);
-      return r;
-    }
   }
   if (method === "uploadSound" || method === "deleteSound") {
     const { db } = await load(kv2, env);
@@ -1701,7 +1615,7 @@ async function handle(kv2, env, req) {
       return s.status === 200 ? { status: 200, raw: { mime: s.mime, bytes: s.bytes } } : { status: 404, body: { error: "Sound not found." } };
     }
     if (req.path.endsWith("/api/file") && req.method === "GET") {
-      return await getFile(kv2, env, token, req.query.get("id") ?? "", req.tester ?? null);
+      return await getFile(kv2, env, token, req.query.get("id") ?? "");
     }
     if (req.path.endsWith("/api/rpc") && req.method === "POST") {
       const b = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body ?? {};
@@ -1717,7 +1631,6 @@ function nodeHandler(getKV) {
   return async (req, res) => {
     const url = new URL(req.url ?? "/", "http://x");
     const auth = req.headers.authorization;
-    const tester = req.headers["x-tester-password"];
     let out;
     try {
       out = await handle(getKV(), process.env, {
@@ -1725,8 +1638,7 @@ function nodeHandler(getKV) {
         path: url.pathname,
         query: url.searchParams,
         auth: Array.isArray(auth) ? auth[0] : auth ?? null,
-        body: req.body,
-        tester: Array.isArray(tester) ? tester[0] : tester ?? null
+        body: req.body
       });
     } catch (e) {
       console.error(e);

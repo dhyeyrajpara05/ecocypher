@@ -35,12 +35,11 @@ const publicSolve = (s: Submission): Submission => ({ teamId: s.teamId, userId: 
 export function publicView(db: DB, me: User | null, now = new Date()): DB {
   const v: DB = structuredClone(db);
 
-  // The testing-page password is never sent; the admin only learns whether one is set.
+  // Left over from the removed testing page: never sent to anyone.
   delete v.tester;
   if (me?.role === "admin") {
     v.users = v.users.map((u) => omit(u, SECRET_USER));
     v.challenges = v.challenges.map((c) => omit(c, SECRET_CHALLENGE));
-    v.testerEnabled = !!db.tester;
     return v;
   }
 

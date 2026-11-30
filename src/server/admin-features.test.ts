@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { DEMO_ADMIN, DEMO_PLAYER_PASSWORD } from "../data/seed";
 import { scoreboard } from "../data/scoring";
-import type { Challenge, DB, TesterChallenge } from "../data/types";
+import type { Challenge, DB, } from "../data/types";
 import { getFile, getState, rpc, type Env } from "./engine";
 import { MemoryKV } from "./kv";
 
@@ -55,34 +55,8 @@ describe("archive and bulk actions", () => {
   }, 30_000);
 });
 
-describe("testing page", () => {
-  it("needs the admin or the testing password, shows every status and checks flags without recording", async () => {
-    const a = await admin();
-    const typeId = (await view(a)).types[0].id;
-    const made = (await call(a, "saveChallenge", null, { ...blank, typeId, title: "Draft one", flag: "ECO{test-flag}" }, null)).body.result as Challenge;
-    expect((await call(null, "testerChallenges", "")).body.error).toMatch(/testing password/);
-    expect((await call(a, "setTesterPassword", "abc")).body.error).toMatch(/12 characters/);
-    const set = await call(a, "setTesterPassword", "tester-pass-long");
-    expect(set.body.view.testerEnabled).toBe(true);
-    expect(JSON.stringify(set.body.view)).not.toContain('"tester"');
-    expect(JSON.stringify(await view(null))).not.toContain("tester");
-    expect((await call(null, "testerChallenges", "wrong-pass")).body.error).toMatch(/testing password/);
-    const list = (await call(null, "testerChallenges", "tester-pass-long")).body.result as TesterChallenge[];
-    const mine = list.find((c) => c.id === made.id)!;
-    expect(mine.status).toBe("draft");
-    expect(mine.hints[0].text).toBe("Look closely");
-    expect(JSON.stringify(list)).not.toMatch(/flagHash|flagSalt/);
-    const subs = (await view(a)).submissions.length;
-    expect((await call(null, "testerCheckFlag", "tester-pass-long", made.id, "eco{test-flag}")).body.result).toEqual({ correct: true });
-    expect((await call(null, "testerCheckFlag", "tester-pass-long", made.id, "ECO{nope}")).body.result).toEqual({ correct: false });
-    expect((await view(a)).submissions.length).toBe(subs);
-    await call(a, "setTesterPassword", "");
-    expect((await call(null, "testerChallenges", "tester-pass-long")).body.error).toMatch(/testing password/);
-  }, 60_000);
-});
-
 describe("private challenge files", () => {
-  it("serves a handout only to the admin, a tester, or a team that can see the challenge", async () => {
+  it("serves a handout only to the admin or a team that can see the challenge", async () => {
     const a = await admin();
     const typeId = (await view(a)).types[0].id;
     const up = await call(a, "uploadFile", "answers.zip", "data:application/zip;base64,UEsDBAo=");
@@ -92,18 +66,17 @@ describe("private challenge files", () => {
     const id = file.url.split("=")[1];
     const c = (await call(a, "saveChallenge", null, { ...blank, typeId, title: "Has a file", flag: "ECO{x}", files: [file] }, null)).body.result as Challenge;
     const p = await player();
-    expect((await getFile(kv, env, null, id, null)).status).toBe(401);
-    expect((await getFile(kv, env, p, id, null)).status).toBe(404);                    // draft: not yet
-    const got = await getFile(kv, env, a, id, null);
+    expect((await getFile(kv, env, null, id)).status).toBe(401);
+    expect((await getFile(kv, env, p, id)).status).toBe(404);                    // draft: not yet
+    const got = await getFile(kv, env, a, id);
     expect(got.status).toBe(200);
     expect(got.raw?.download).toBe("answers.zip");
     expect(new TextDecoder().decode(got.raw!.bytes)).toBe("PK\u0003\u0004\n");
-    await call(a, "setTesterPassword", "tester-pass-long");
-    expect((await getFile(kv, env, null, id, "tester-pass-long")).status).toBe(200);
+    expect((await call(a, "setTesterPassword", "tester-pass-long")).status).toBe(400);        // testing page removed
     await call(a, "startTimer");
     await call(a, "bulkChallenges", "release", [c.id]);
-    expect((await getFile(kv, env, p, id, null)).status).toBe(200);                    // live: allowed
-    expect((await getFile(kv, env, p, "../etc", null)).status).toBe(404);
+    expect((await getFile(kv, env, p, id)).status).toBe(200);                    // live: allowed
+    expect((await getFile(kv, env, p, "../etc")).status).toBe(404);
     expect((await call(a, "uploadFile", "big.bin", `data:application/octet-stream;base64,${"A".repeat(4_300_000)}`)).body.error).toMatch(/limit is 3 MB/);
   }, 60_000);
 });

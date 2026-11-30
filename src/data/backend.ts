@@ -10,7 +10,7 @@ import { hashFlag, hashPassword, passwordProblem, randomId, randomSalt, sameHash
 import { demoDB, emptyDB, makeUser } from "./seed";
 import { attemptsLeft, defaultFinals, eventStatus, finalStandings, releaseStatus, solves, unlockedHints, WAVE_SIZE } from "./scoring";
 import { BUILTIN_SOUNDS, cleanEffect, CUE_KEYS, defaultSoundboard, MAX_SOUND_BYTES } from "./sounds";
-import type { BulkAction, Challenge, ChallengeFile, Finals, ChallengeType, Cue, CueKey, DB, Hint, NoticeLevel, Settings, SoundMeta, SubmitResult, Team, TesterChallenge, ThemeKey, User } from "./types";
+import type { BulkAction, Challenge, ChallengeFile, Finals, ChallengeType, Cue, CueKey, DB, Hint, NoticeLevel, Settings, SoundMeta, SubmitResult, Team, ThemeKey, User } from "./types";
 import { plainCipher, type Cipher } from "./vault";
 
 export interface Credential { team: string; displayName: string; username: string; password: string }
@@ -55,13 +55,7 @@ export interface Backend {
   /** Stores a private handout. Players can download it only while its challenge is live for them. */
   uploadFile(name: string, dataUrl: string): Promise<ChallengeFile>;
   /** Downloads a challenge file (private handouts need the login, or the testing password). */
-  downloadFile(file: ChallengeFile, testerPassword?: string): Promise<void>;
-  /** Testing page (/all-challenge-view): every challenge with full hints. Admin, or the testing password. */
-  testerChallenges(password: string): Promise<TesterChallenge[]>;
-  /** Checks a flag on the testing page without recording anything. */
-  testerCheckFlag(password: string, challengeId: string, value: string): Promise<{ correct: boolean }>;
-  /** Sets the testing-page password. "" = Admin only. */
-  setTesterPassword(password: string): Promise<void>;
+  downloadFile(file: ChallengeFile): Promise<void>;
   /** Final results: weighting, judges and pitch scores. Players see nothing until publishFinals(true). */
   updateFinals(patch: Partial<Pick<Finals, "ctfWeight" | "pitchMax" | "judges" | "scores">>): Promise<void>;
   /** Publishes (freezes and shows) or hides the final results page. */
@@ -578,56 +572,17 @@ export class LocalBackend implements Backend {
     catch { throw new BackendError("This browser has no room left for that file. Use the Vercel version for large handouts."); }
     return { name: meta.name, url: FILE_URL + meta.id };
   }
-  async downloadFile(file: ChallengeFile, testerPassword?: string) {
+  async downloadFile(file: ChallengeFile) {
     if (!isPrivateFile(file.url)) { window.open(file.url, "_blank", "noopener"); return; }
     const id = file.url.slice(FILE_URL.length);
     const me = this.currentUser();
-    const allowed = me?.role === "admin" || (testerPassword !== undefined && await this.testerOk(testerPassword))
+    const allowed = me?.role === "admin"
       || (!!me && this.state.challenges.some((c) => c.files.some((f) => f.url === file.url) && !c.hidden && releaseStatus(c) === "live" && eventStatus(this.state) !== "not-started"));
     if (!allowed) throw new BackendError("That file isn't available.");
     const raw = this.storage.getItem(`ecocypher:file:${id}`);
     if (!raw) throw new BackendError("That file isn't available in this browser.");
     const f = JSON.parse(raw) as { name: string; dataUrl: string };
     triggerDownload(f.dataUrl, file.name || f.name);
-  }
-
-  private async testerOk(password: string) {
-    const t = this.state.tester;
-    return !!t && typeof password === "string" && !!password && sameHash(await hashPassword(password, t.passwordSalt), t.passwordHash);
-  }
-  private async requireTester(password: string) {
-    if (this.currentUser()?.role === "admin") return;
-    if (!(await this.testerOk(password))) throw new BackendError("Wrong testing password.");
-  }
-  async testerChallenges(password: string): Promise<TesterChallenge[]> {
-    await this.requireTester(password);
-    const d = this.state;
-    const solvedBy = (id: string) => new Set(d.submissions.filter((s) => s.challengeId === id && s.correct).map((s) => s.teamId)).size;
-    return d.challenges.map((c) => ({
-      id: c.id, title: c.title, typeId: c.typeId, theme: c.theme, points: c.points, status: releaseStatus(c), hidden: c.hidden,
-      description: c.description, hints: c.hints.map((h) => ({ ...h })), files: c.files.map((f) => ({ ...f })),
-      maxAttempts: c.maxAttempts, caseSensitive: c.caseSensitive, waveNumber: d.waves.find((w) => w.id === c.waveId)?.number ?? null,
-      releaseAt: c.releaseAt, solves: solvedBy(c.id),
-    }));
-  }
-  async testerCheckFlag(password: string, challengeId: string, value: string) {
-    await this.requireTester(password);
-    const c = this.state.challenges.find((x) => x.id === challengeId);
-    if (!c) throw new BackendError("That challenge no longer exists.");
-    const v = typeof value === "string" ? value.trim() : "";
-    if (!v) throw new BackendError("Type a flag first.");
-    if (v.length > 500) throw new BackendError("That flag is far too long.");
-    return { correct: sameHash(await hashFlag(v, c.flagSalt, c.caseSensitive), c.flagHash) };
-  }
-  async setTesterPassword(password: string) {
-    this.requireAdmin();
-    const pw = typeof password === "string" ? password : "";
-    if (!pw) { this.commit((d) => { d.tester = null; }); return; }
-    if (pw.length < 12) throw new BackendError("Use at least 12 characters for the testing password.");
-    if (pw.length > 200) throw new BackendError("That password is too long.");
-    const salt = randomSalt();
-    const hash = await hashPassword(pw, salt);
-    this.commit((d) => { d.tester = { passwordHash: hash, passwordSalt: salt }; });
   }
 
   async updateFinals(patch: Partial<Pick<Finals, "ctfWeight" | "pitchMax" | "judges" | "scores">>) {
@@ -830,7 +785,6 @@ export class LocalBackend implements Backend {
     d.settings = { ...old.settings, startsAt: null, endsAt: null, freezeAt: null };
     d.types = old.types;
     d.soundboard = old.soundboard;
-    d.tester = old.tester ?? null;
     // Keep the judging panel and weighting; scores and published results belong to the old event.
     if (old.finals) d.finals = { ...old.finals, scores: {}, published: false, publishedAt: null, snapshot: null };
     this.state = d; this.persist();
