@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { AgentNotice } from "../components/AgentNotice";
 import { EasterEggs } from "../components/EasterEggs";
 import { PythonWorkspace } from "../python/PythonWorkspace";
-import { DealPopup, playDeal } from "../components/Deal";
+import { DealPopup, pickDealEffect, playDeal } from "../components/Deal";
 import { GoldenPanel, GoldenReveal, Star } from "../components/Golden";
 import { MemePopup, pickEffect, playSound, preloadSound, useMute } from "../components/Faaah";
 import { cueFor, CUE_KEYS } from "../data/sounds";
@@ -49,6 +49,7 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
   const [won, setWon] = useState(0);
   const [wonPoints, setWonPoints] = useState(0);
   const [dealText, setDealText] = useState("");
+  const [dealEffect, setDealEffect] = useState("stamp");
   const [golden, setGolden] = useState<{ n: number; message: string; set: RewardSet | null }>({ n: 0, message: "", set: null });
   // Load this challenge's meme sounds as soon as it opens, so they play without delay.
   useEffect(() => { if (c) for (const k of CUE_KEYS) preloadSound(be.soundSrc(cueFor(db.soundboard, c.cues, k).sound)); }, [c?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -95,7 +96,7 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
       const f = fire("correct");
       // A golden ticket gets its own gold reveal (which stays up for the downloads) instead of the usual "DEAL!".
       if (r.golden) { const g = r.golden; setGolden((x) => ({ n: x.n + 1, message: g.message, set: g.set })); }
-      else { setDealText(f.cue.text); setDealSecs(f.cue.seconds); void f.length.then(setDealSecs); setWon((x) => x + 1); }
+      else { setDealText(f.cue.text); setDealEffect(pickDealEffect(f.cue.effect)); setDealSecs(f.cue.seconds); void f.length.then(setDealSecs); setWon((x) => x + 1); }
       toast(`${c.title}: +${r.points} points for your team`, "ok");
     }
     if (r.ok && !r.correct) {
@@ -116,10 +117,13 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
       {c && theme && (
         <div>
           <AgentNotice />
-          <div className="-mx-6 -mt-2 mb-5 flex items-center gap-4 px-6 py-4 sm:-mx-8 sm:px-8" style={{ background: theme.tint }}>
-            <ThemeArt theme={c.theme} size={48} />
+          <div className={`-mx-6 -mt-2 mb-5 flex items-center gap-4 px-6 py-4 sm:-mx-8 sm:px-8 ${c.golden?.enabled ? "golden-shine relative overflow-hidden" : ""}`}
+            style={{ background: c.golden?.enabled ? "linear-gradient(120deg, #FFF8DC 0%, #F6DE8E 50%, #E2B13C 100%)" : theme.tint }}>
+            {c.golden?.enabled
+              ? <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full border-[3px] border-deep bg-brass text-deep shadow-[3px_3px_0_#0B2A3C]"><Star size={26} /></span>
+              : <ThemeArt theme={c.theme} size={48} />}
             <div className="text-[13.5px]">
-              <p className="font-semibold" style={{ color: theme.ink }}>{theme.label}</p>
+              <p className="font-semibold" style={{ color: c.golden?.enabled ? "#0B2A3C" : theme.ink }}>{c.golden?.enabled ? "Golden ticket challenge" : theme.label}</p>
               <p className="text-deep/70">{theme.fact}</p>
             </div>
           </div>
@@ -208,7 +212,7 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
             </div>
           </div>
           <MemePopup trigger={meme.n} mood={meme.mood} text={meme.text} effect={meme.effect} seconds={meme.seconds} />
-          <DealPopup trigger={won} points={wonPoints} title={c.title} text={dealText} seconds={dealSecs} />
+          <DealPopup trigger={won} points={wonPoints} title={c.title} text={dealText} effect={dealEffect} seconds={dealSecs} />
           <GoldenReveal trigger={golden.n} points={wonPoints} message={golden.message} set={golden.set} />
         </div>
       )}
@@ -217,6 +221,7 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
 }
 
 function Card({ c, solved, solvedBy, onOpen, fresh }: { c: Challenge; solved: boolean; solvedBy: number; onOpen: () => void; fresh: boolean }) {
+  if (c.golden?.enabled) return <GoldenCard c={c} solved={solved} solvedBy={solvedBy} onOpen={onOpen} fresh={fresh} />;
   const db = useDB();
   const user = useUser()!;
   const left = attemptsLeft(db, user.teamId!, c);
@@ -250,6 +255,51 @@ function Card({ c, solved, solvedBy, onOpen, fresh }: { c: Challenge; solved: bo
           <span className="mt-2 flex flex-wrap gap-1.5 text-[12px]">
             {c.hints.length > 0 && <span className="chip bg-aqua-200/70 text-deep/75">{opened}/{c.hints.length} hints open</span>}
             {c.maxAttempts > 0 && <span className={`chip ${left <= 0 ? "bg-coral text-white" : left <= 2 ? "bg-coral-100 text-coral" : "bg-foam text-deep/70"}`}>{left <= 0 ? "No attempts left" : `${left} attempt${left === 1 ? "" : "s"} left`}</span>}
+          </span>
+        )}
+      </span>
+      {fresh && !solved && <span className="absolute right-3 top-3 rounded-full bg-coral px-2 py-0.5 text-[11px] font-bold text-white">New</span>}
+    </button>
+  );
+}
+
+/** A golden-ticket challenge's card: gold foil, a slow glow, a light sweep and twinkling stars. */
+function GoldenCard({ c, solved, solvedBy, onOpen, fresh }: { c: Challenge; solved: boolean; solvedBy: number; onOpen: () => void; fresh: boolean }) {
+  const db = useDB();
+  const user = useUser()!;
+  const left = attemptsLeft(db, user.teamId!, c);
+  const opened = unlockedHints(db, user.teamId!, c.id).size;
+  const type = db.types.find((t) => t.id === c.typeId);
+  const sparkles = [[8, 70], [46, 18], [62, 78], [88, 36], [28, 44]];
+  return (
+    <button onClick={onOpen} data-golden="true"
+      className="golden-card group relative flex h-full w-full flex-col overflow-hidden rounded-[22px] text-left transition-transform duration-200 hover:-translate-y-1">
+      <span className="golden-shine relative flex items-start justify-between gap-2 overflow-hidden px-5 pb-3 pt-5"
+        style={{ background: "radial-gradient(circle at 85% 20%, #FFF8DC 0%, #F6DE8E 45%, #E2B13C 100%)" }}>
+        {sparkles.map(([x, y], i) => (
+          <span key={i} className="golden-twinkle pointer-events-none absolute text-white" style={{ left: `${x}%`, top: `${y}%`, animationDelay: `${i * 0.37}s` }} aria-hidden="true"><Star size={i % 2 ? 10 : 14} /></span>
+        ))}
+        <span className="relative">
+          <span className="inline-flex items-center gap-1 rounded-full bg-deep px-2.5 py-0.5 text-[11.5px] font-bold text-brass shadow-[2px_2px_0_#B88A1F]"><Star size={11} />Golden ticket</span>
+          <span className="mt-1.5 block font-display text-[19px] font-black leading-snug text-deep">{c.title}</span>
+        </span>
+        <span className="relative grid h-14 w-14 shrink-0 place-items-center rounded-full border-[3px] border-deep bg-brass text-deep shadow-[3px_3px_0_#0B2A3C] transition-transform duration-300 group-hover:rotate-[-10deg] group-hover:scale-110">
+          <Star size={30} />
+        </span>
+        <svg className="absolute -bottom-px left-0 h-3 w-full" viewBox="0 0 200 12" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 6 Q 25 0 50 6 T 100 6 T 150 6 T 200 6 V12 H0Z" fill="#FBF0D2" />
+        </svg>
+      </span>
+      <span className="flex flex-1 flex-col px-5 pb-5 pt-2">
+        <span className="flex items-center justify-between gap-2"><TypeChip type={type} /><span className="gold-foil font-display text-[24px] font-black drop-shadow-[1px_1px_0_#0B2A3C]">{c.points}</span></span>
+        <span className="mt-auto pt-4 text-[13px] text-deep/70">
+          {solved ? <span className="inline-flex items-center gap-1.5 font-semibold text-brass-600"><Star size={14} />Golden ticket claimed by your team</span>
+            : <>Solve it to win your team's golden ticket. {solvedBy} team{solvedBy === 1 ? "" : "s"} solved.</>}
+        </span>
+        {!solved && (c.hints.length > 0 || c.maxAttempts > 0) && (
+          <span className="mt-2 flex flex-wrap gap-1.5 text-[12px]">
+            {c.hints.length > 0 && <span className="chip bg-white/70 text-deep/75">{opened}/{c.hints.length} hints open</span>}
+            {c.maxAttempts > 0 && <span className={`chip ${left <= 0 ? "bg-coral text-white" : left <= 2 ? "bg-coral-100 text-coral" : "bg-white/70 text-deep/70"}`}>{left <= 0 ? "No attempts left" : `${left} attempt${left === 1 ? "" : "s"} left`}</span>}
           </span>
         )}
       </span>

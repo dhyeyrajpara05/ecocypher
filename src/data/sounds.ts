@@ -43,4 +43,15 @@ export const EFFECTS: { id: string; name: string }[] = [
   { id: "bubble", name: "Bubble pop" },
   { id: "anchor", name: "Sinking anchor" },
 ];
-export const cleanEffect = (e: unknown): string => (typeof e === "string" && EFFECTS.some((x) => x.id === e) ? e : "random");
+
+/** Correct-flag pop-up animations. "random" picks a different one each time. */
+export const DEAL_EFFECTS: { id: string; name: string }[] = [
+  { id: "stamp", name: "DEAL! stamp" },
+  { id: "handshake", name: "Handshake" },
+  { id: "cheque", name: "Signed cheque" },
+  { id: "cashrain", name: "Money rain" },
+  { id: "ticker", name: "Valuation ticker" },
+];
+export const effectsFor = (key?: CueKey) => (key === "correct" ? DEAL_EFFECTS : EFFECTS);
+/** A saved animation choice for this moment, or "random" if it isn't one of that moment's animations. */
+export const cleanEffect = (e: unknown, key?: CueKey): string => (typeof e === "string" && effectsFor(key).some((x) => x.id === e) ? e : "random");

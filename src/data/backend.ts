@@ -190,18 +190,18 @@ export function soundMetaFor(name: string, dataUrl: string): SoundMeta {
   return { id: randomId("snd-"), name: clean, bytes, mime: m[1], addedAt: new Date().toISOString() };
 }
 
-function checkCue(cue: Cue, sounds: SoundMeta[]): Cue {
+function checkCue(cue: Cue, sounds: SoundMeta[], key?: CueKey): Cue {
   const sound = String(cue?.sound ?? "none");
   const ok = sound === "none" || BUILTIN_SOUNDS.some((b) => b.ref === sound) || (sound.startsWith("upload:") && sounds.some((s) => `upload:${s.id}` === sound));
   if (!ok) throw new BackendError("That sound isn't on the soundboard any more.");
   const seconds = Math.min(30, Math.max(1, Math.round(Number(cue.seconds) || 4)));
-  return { sound, text: String(cue.text ?? "").trim().slice(0, 40), seconds, effect: cleanEffect(cue.effect) };
+  return { sound, text: String(cue.text ?? "").trim().slice(0, 40), seconds, effect: cleanEffect(cue.effect, key) };
 }
 
 function cleanCues(cues: ChallengeInput["cues"]): Challenge["cues"] {
   if (!cues) return undefined;
   const out: NonNullable<Challenge["cues"]> = {};
-  for (const k of CUE_KEYS) { const c = cues[k]; if (c) out[k] = { sound: String(c.sound), text: String(c.text ?? "").trim().slice(0, 40), seconds: Math.min(30, Math.max(1, Math.round(Number(c.seconds) || 4))), effect: cleanEffect(c.effect) }; }
+  for (const k of CUE_KEYS) { const c = cues[k]; if (c) out[k] = { sound: String(c.sound), text: String(c.text ?? "").trim().slice(0, 40), seconds: Math.min(30, Math.max(1, Math.round(Number(c.seconds) || 4))), effect: cleanEffect(c.effect, k) }; }
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -541,7 +541,7 @@ export class LocalBackend implements Backend {
   async updateCue(key: CueKey, cue: Cue) {
     this.requireAdmin();
     if (!CUE_KEYS.includes(key)) throw new BackendError("Unknown moment.");
-    const c = checkCue(cue, this.state.soundboard.sounds);
+    const c = checkCue(cue, this.state.soundboard.sounds, key);
     this.commit((d) => { d.soundboard.cues[key] = c; });
   }
   /** Browser-only version: the audio is kept in this browser's storage. The server stores it in the database instead. */

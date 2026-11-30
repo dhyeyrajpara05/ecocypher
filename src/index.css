@@ -48,3 +48,43 @@
   text-shadow: 6px 6px 0 #0E2A3B;
   letter-spacing: -0.02em;
 }
+
+/* Golden-ticket challenge card: gold foil border, slow glow, a light sweep and twinkling stars. */
+.golden-card {
+  border: 3px solid transparent;
+  background:
+    linear-gradient(165deg, #FFFBEE 0%, #FBF0D2 55%, #F4DE98 100%) padding-box,
+    linear-gradient(135deg, #8A6414 0%, #E2B13C 22%, #FFF1B8 45%, #E2B13C 62%, #B88A1F 100%) border-box;
+  animation: golden-glow 2.8s ease-in-out infinite;
+}
+@keyframes golden-glow {
+  0%, 100% { box-shadow: 0 0 0 3px #FBF0D2, 0 8px 20px -8px rgba(184, 138, 31, 0.5); }
+  50% { box-shadow: 0 0 0 3px #FBF0D2, 0 0 30px 3px rgba(226, 177, 60, 0.7); }
+}
+.golden-shine::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 38%, rgba(255, 255, 255, 0.7) 50%, transparent 62%);
+  transform: translateX(-130%);
+  animation: golden-sweep 3.8s ease-in-out infinite;
+}
+@keyframes golden-sweep {
+  0%, 55% { transform: translateX(-130%); }
+  100% { transform: translateX(130%); }
+}
+.golden-twinkle { animation: golden-twinkle 1.9s ease-in-out infinite; }
+@keyframes golden-twinkle {
+  0%, 100% { opacity: 0.25; transform: scale(0.6) rotate(0deg); }
+  50% { opacity: 1; transform: scale(1.15) rotate(25deg); }
+}
+.gold-foil {
+  background: linear-gradient(180deg, #FFF1B8 0%, #E2B13C 45%, #B88A1F 60%, #F5D46A 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  .golden-card, .golden-shine::after, .golden-twinkle { animation: none; }
+}

@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
-import { DealPopup, playDeal } from "../../components/Deal";
+import { DealPopup, pickDealEffect, playDeal } from "../../components/Deal";
 import { DEFAULT_TEXT, MemePopup, pickEffect, playSound } from "../../components/Faaah";
 import { useRun, useToast } from "../../components/ui";
-import { BUILTIN_SOUNDS, CUE_KEYS, CUE_LABELS, EFFECTS, MAX_SOUND_BYTES } from "../../data/sounds";
+import { BUILTIN_SOUNDS, CUE_KEYS, CUE_LABELS, effectsFor, MAX_SOUND_BYTES } from "../../data/sounds";
 import { useBackend, useDB } from "../../data/store";
 import type { Cue, CueKey } from "../../data/types";
 import { PageHead } from "./Admin";
@@ -16,13 +16,13 @@ export function usePreview() {
   const preview = (key: CueKey, cue: Cue) => {
     const length = playSound(be.soundSrc(cue.sound), cue.seconds, cue.sound === "builtin:deal" ? playDeal : undefined);
     const n = p.n + 1;
-    setP({ n, key, text: cue.text, effect: pickEffect(cue.effect), seconds: cue.seconds });
+    setP({ n, key, text: cue.text, effect: key === "correct" ? pickDealEffect(cue.effect) : pickEffect(cue.effect), seconds: cue.seconds });
     void length.then((s) => setP((x) => (x.n === n ? { ...x, seconds: s } : x)));
   };
   const popups = (
     <>
       <MemePopup trigger={p.key === "correct" ? 0 : p.n} mood={p.key === "correct" ? "wrong" : p.key} text={p.text} effect={p.effect} seconds={p.seconds} />
-      <DealPopup trigger={p.key === "correct" ? p.n : 0} points={100} title="this challenge" text={p.text} seconds={p.seconds} />
+      <DealPopup trigger={p.key === "correct" ? p.n : 0} points={100} title="this challenge" text={p.text} effect={p.effect} seconds={p.seconds} />
     </>
   );
   return { preview, popups };
@@ -39,7 +39,7 @@ export function CueEditor({ k, value, onChange, allowDefault, onPreview, idPrefi
   const set = (patch: Partial<Cue>) => onChange({ ...cue, ...patch });
   const id = (s: string) => `${idPrefix}-${k}-${s}`;
   return (
-    <div className={`grid gap-3 sm:items-end ${k === "correct" ? "sm:grid-cols-[1.4fr_1.4fr_5.5rem_auto]" : "sm:grid-cols-[1.3fr_1.3fr_1.1fr_5.5rem_auto]"}`}>
+    <div className="grid gap-3 sm:grid-cols-[1.3fr_1.3fr_1.1fr_5.5rem_auto] sm:items-end">
       <div>
         <label className="label" htmlFor={id("s")}>Sound</label>
         <select id={id("s")} className="field" value={usingDefault ? DEFAULT : cue.sound}
@@ -55,15 +55,13 @@ export function CueEditor({ k, value, onChange, allowDefault, onPreview, idPrefi
         <input id={id("t")} className="field" maxLength={40} disabled={usingDefault} placeholder={k === "correct" ? "DEAL!" : DEFAULT_TEXT[k]}
           value={usingDefault ? "" : cue.text} onChange={(e) => set({ text: e.target.value })} />
       </div>
-      {k !== "correct" && (
-        <div>
+      <div>
           <label className="label" htmlFor={id("e")}>Animation</label>
           <select id={id("e")} className="field" disabled={usingDefault} value={usingDefault ? "random" : cue.effect ?? "random"} onChange={(e) => set({ effect: e.target.value })}>
             <option value="random">Random each time</option>
-            {EFFECTS.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+            {effectsFor(k).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
           </select>
-        </div>
-      )}
+      </div>
       <div>
         <label className="label" htmlFor={id("n")} title="The pop-up lasts exactly as long as the sound: the clip's own length, or this many seconds if the clip is longer">Max secs</label>
         <input id={id("n")} type="number" min={1} max={30} className="field" disabled={usingDefault} value={cue.seconds}
@@ -104,7 +102,7 @@ export default function Soundboard() {
     <div className="max-w-4xl space-y-8">
       <PageHead title="Soundboard">
         Pick the meme sound, pop-up text and animation for each moment. Each pop-up lasts exactly as long as its sound plays
-        (the clip's own length, or Max secs if the clip is longer). "Random each time" picks a different animation on every wrong flag.
+        (the clip's own length, or Max secs if the clip is longer). "Random each time" picks a different animation every time, for wrong flags and correct ones.
         These are the event defaults; any challenge can override them in its editor
         (Challenge library, then Edit, then Meme sounds).
       </PageHead>

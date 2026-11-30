@@ -123,7 +123,7 @@ export type CueKey = "wrong" | "lastAttempt" | "outOfAttempts" | "correct";
  */
 export interface Cue {
   sound: string; text: string; seconds: number;
-  /** Wrong-flag animation: "random" (default) or one effect, see EFFECTS in sounds.ts. Ignored for "correct". */
+  /** Pop-up animation: "random" (default) or one effect: EFFECTS (wrong flags) or DEAL_EFFECTS (correct flag) in sounds.ts. */
   effect?: string;
 }
 /** An admin-uploaded sound. The audio itself is stored separately and fetched on demand. */

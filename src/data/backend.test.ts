@@ -313,4 +313,11 @@ describe("wrong-flag animations", () => {
     expect(cleanEffect("<script>")).toBe("random");
     expect(cleanEffect(undefined)).toBe("random");
   });
+  it("gives the correct flag its own animations", async () => {
+    const { cleanEffect, DEAL_EFFECTS } = await import("./sounds");
+    expect(DEAL_EFFECTS.map((e) => e.id)).toEqual(["stamp", "handshake", "cheque", "cashrain", "ticker"]);
+    expect(cleanEffect("cheque", "correct")).toBe("cheque");
+    expect(cleanEffect("bite", "correct")).toBe("random");
+    expect(cleanEffect("cheque", "wrong")).toBe("random");
+  });
 });

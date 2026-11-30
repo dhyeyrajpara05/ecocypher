@@ -95,7 +95,15 @@ var EFFECTS = [
   { id: "bubble", name: "Bubble pop" },
   { id: "anchor", name: "Sinking anchor" }
 ];
-var cleanEffect = (e) => typeof e === "string" && EFFECTS.some((x) => x.id === e) ? e : "random";
+var DEAL_EFFECTS = [
+  { id: "stamp", name: "DEAL! stamp" },
+  { id: "handshake", name: "Handshake" },
+  { id: "cheque", name: "Signed cheque" },
+  { id: "cashrain", name: "Money rain" },
+  { id: "ticker", name: "Valuation ticker" }
+];
+var effectsFor = (key) => key === "correct" ? DEAL_EFFECTS : EFFECTS;
+var cleanEffect = (e, key) => typeof e === "string" && effectsFor(key).some((x) => x.id === e) ? e : "random";
 
 // src/data/seed.ts
 var DEMO_ADMIN = { username: "admin", password: "EcoCypher@2026" };
@@ -599,19 +607,19 @@ function soundMetaFor(name, dataUrl) {
   const clean = name.replace(/\.[a-z0-9]+$/i, "").trim().slice(0, 60) || "Sound";
   return { id: randomId("snd-"), name: clean, bytes, mime: m[1], addedAt: (/* @__PURE__ */ new Date()).toISOString() };
 }
-function checkCue(cue, sounds) {
+function checkCue(cue, sounds, key) {
   const sound = String(cue?.sound ?? "none");
   const ok = sound === "none" || BUILTIN_SOUNDS.some((b) => b.ref === sound) || sound.startsWith("upload:") && sounds.some((s) => `upload:${s.id}` === sound);
   if (!ok) throw new BackendError("That sound isn't on the soundboard any more.");
   const seconds = Math.min(30, Math.max(1, Math.round(Number(cue.seconds) || 4)));
-  return { sound, text: String(cue.text ?? "").trim().slice(0, 40), seconds, effect: cleanEffect(cue.effect) };
+  return { sound, text: String(cue.text ?? "").trim().slice(0, 40), seconds, effect: cleanEffect(cue.effect, key) };
 }
 function cleanCues(cues) {
   if (!cues) return void 0;
   const out = {};
   for (const k of CUE_KEYS) {
     const c = cues[k];
-    if (c) out[k] = { sound: String(c.sound), text: String(c.text ?? "").trim().slice(0, 40), seconds: Math.min(30, Math.max(1, Math.round(Number(c.seconds) || 4))), effect: cleanEffect(c.effect) };
+    if (c) out[k] = { sound: String(c.sound), text: String(c.text ?? "").trim().slice(0, 40), seconds: Math.min(30, Math.max(1, Math.round(Number(c.seconds) || 4))), effect: cleanEffect(c.effect, k) };
   }
   return Object.keys(out).length ? out : void 0;
 }
@@ -1009,7 +1017,7 @@ var LocalBackend = class {
   async updateCue(key, cue) {
     this.requireAdmin();
     if (!CUE_KEYS.includes(key)) throw new BackendError("Unknown moment.");
-    const c = checkCue(cue, this.state.soundboard.sounds);
+    const c = checkCue(cue, this.state.soundboard.sounds, key);
     this.commit((d) => {
       d.soundboard.cues[key] = c;
     });
