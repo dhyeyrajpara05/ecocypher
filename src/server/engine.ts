@@ -21,7 +21,7 @@ const METHODS = new Set([
   "createTeam", "importTeams", "renameTeam", "deleteTeam", "addMember", "resetPassword", "setPassword", "deleteUser",
   "postNotification", "deleteNotification", "exportJSON", "importJSON", "startFresh", "loadDemo",
   "updateCue", "uploadSound", "deleteSound",
-  "bulkChallenges", "uploadFile", "updateFinals", "publishFinals",
+  "bulkChallenges", "uploadFile", "updateFinals", "publishFinals", "setGoldenAssignment",
 ]);
 const ADMIN_ONLY = new Set(["loadDemo"]);
 const TOKEN_HOURS = 8;
@@ -159,7 +159,9 @@ export async function getFile(kv: KV, env: Env, token: string | null, id: string
   const me = await verify(env, db, token);
   if (!me) return { status: 401, body: { error: "Log in to download challenge files." } };
   const url = FILE_URL + id;
-  const allowed = me.role === "admin" || publicView(db, me).challenges.some((c) => c.files.some((f) => f.url === url));
+  // Golden-ticket rewards: publicView only lists a team's own set, and only after it solved the challenge.
+  const allowed = me.role === "admin" || publicView(db, me).challenges.some((c) =>
+    c.files.some((f) => f.url === url) || !!c.golden?.sets.some((r) => r.files.some((f) => f.url === url)));
   if (!allowed) return notFound;
   const raw = await kv.getBlob(`file:${id}`);
   if (!raw) return notFound;

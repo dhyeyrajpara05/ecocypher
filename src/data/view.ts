@@ -10,7 +10,7 @@
  * - Admins get everything except the secrets above.
  */
 import { eventStatus, releaseStatus, unlockedHints } from "./scoring";
-import type { Challenge, DB, Submission, User } from "./types";
+import type { Challenge, DB, GoldenTicket, Submission, User } from "./types";
 
 type Loose = Record<string, unknown>;
 const omit = <T extends object>(o: T, keys: string[]): T => {
@@ -31,6 +31,18 @@ const stubChallenge = (c: Challenge): Challenge =>
 
 /** What other teams' solves look like: who, which challenge, when. Nothing typed, no record id. */
 const publicSolve = (s: Submission): Submission => ({ teamId: s.teamId, userId: s.userId, challengeId: s.challengeId, correct: true, at: s.at } as Submission);
+
+/**
+ * A golden ticket as a player sees it: that it is one, and its message. Their team's own reward set (and
+ * nothing about any other set or team) appears only once the team has solved the challenge. A set an
+ * admin fixed in advance stays hidden until then.
+ */
+function playerGolden(db: DB, c: Challenge, team: string | null): GoldenTicket {
+  const g = c.golden!;
+  const solved = !!team && db.submissions.some((s) => s.correct && s.teamId === team && s.challengeId === c.id);
+  const mine = solved ? g.sets.find((s) => s.id === g.assigned[team!]) : undefined;
+  return { enabled: true, message: g.message, sets: mine ? [structuredClone(mine)] : [], assigned: mine ? { [team!]: mine.id } : {} };
+}
 
 export function publicView(db: DB, me: User | null, now = new Date()): DB {
   const v: DB = structuredClone(db);
@@ -58,7 +70,9 @@ export function publicView(db: DB, me: User | null, now = new Date()): DB {
   v.challenges = me
     ? live.map((c) => {
         const open = team ? unlockedHints(db, team, c.id) : new Set<number>();
-        return { ...omit(c, SECRET_CHALLENGE), hints: c.hints.map((h, i) => ({ cost: h.cost, text: open.has(i) ? h.text : "" })) };
+        const out: Challenge = { ...omit(c, [...SECRET_CHALLENGE, "golden"]), hints: c.hints.map((h, i) => ({ cost: h.cost, text: open.has(i) ? h.text : "" })) };
+        if (c.golden?.enabled) out.golden = playerGolden(db, c, team);
+        return out;
       })
     : live.map(stubChallenge);
   const liveIds = new Set(live.map((c) => c.id));

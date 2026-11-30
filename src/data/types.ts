@@ -65,6 +65,27 @@ export interface ChallengeFile {
   url: string;
 }
 
+/** One reward a golden-ticket challenge can hand out: a label and its private files. */
+export interface RewardSet {
+  id: string;
+  label: string;
+  files: ChallengeFile[];
+}
+
+/**
+ * Golden ticket: solving the challenge also hands the team ONE reward set (e.g. its Shark Tank brief).
+ * No two teams get the same set. A team gets the set an admin assigned in advance, or else a random
+ * unused one the moment it first solves. Players only ever receive their own team's set, after solving.
+ */
+export interface GoldenTicket {
+  enabled: boolean;
+  /** Line shown on the gold reveal (empty = the built-in line). */
+  message: string;
+  sets: RewardSet[];
+  /** teamId -> set id. Fixed in advance by an admin, or drawn when the team first solves. */
+  assigned: Record<string, string>;
+}
+
 export interface Challenge {
   id: string;
   waveId: string | null;
@@ -87,6 +108,8 @@ export interface Challenge {
   cues?: Partial<Record<CueKey, Cue>>;
   /** In-browser Python workspace shown in the challenge window, with optional starter code. */
   python?: { enabled: boolean; starter: string };
+  /** Golden ticket: a solve also hands the team its own reward set (see GoldenTicket). */
+  golden?: GoldenTicket;
   /** Set when an admin archives the challenge: out of play and off the scoreboard, but kept. */
   archivedAt?: string | null;
   createdAt: string;
@@ -218,6 +241,8 @@ export interface SubmitResult {
   alreadySolved?: boolean;
   points?: number;
   message: string;
+  /** Golden-ticket challenges: the reward set this team just received (null if none was left to give). */
+  golden?: { message: string; set: RewardSet | null };
 }
 
 

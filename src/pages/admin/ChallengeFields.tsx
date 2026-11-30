@@ -5,13 +5,14 @@ import { useState } from "react";
 import { CUE_KEYS, CUE_LABELS } from "../../data/sounds";
 import { useBackend, useDB } from "../../data/store";
 import { CueEditor, usePreview } from "./Soundboard";
+import { GoldenFields } from "./GoldenFields";
 
 export function blankChallenge(typeId: string): ChallengeInput {
   return { typeId, theme: "plastics", title: "", description: "", points: 100, flag: "", caseSensitive: false, files: [], hints: [], maxAttempts: 10, hidden: false };
 }
 
 /** The editable fields of one challenge. Used for wave slots, single challenges and edits. */
-export function ChallengeFields({ value, onChange, idPrefix, editing = false }: { value: ChallengeInput; onChange: (v: ChallengeInput) => void; idPrefix: string; editing?: boolean }) {
+export function ChallengeFields({ value, onChange, idPrefix, editing = false, challengeId }: { value: ChallengeInput; onChange: (v: ChallengeInput) => void; idPrefix: string; editing?: boolean; challengeId?: string }) {
   const db = useDB();
   const set = <K extends keyof ChallengeInput>(k: K, v: ChallengeInput[K]) => onChange({ ...value, [k]: v });
   const id = (s: string) => `${idPrefix}-${s}`;
@@ -87,6 +88,7 @@ export function ChallengeFields({ value, onChange, idPrefix, editing = false }: 
           </>
         )}
       </div>
+      <GoldenFields value={value} onChange={onChange} challengeId={challengeId} />
       <MemeSounds value={value} onChange={onChange} idPrefix={idPrefix} />
     </div>
   );

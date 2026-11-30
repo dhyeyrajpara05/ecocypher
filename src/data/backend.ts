@@ -6,11 +6,12 @@
  * demos and dry runs. For the real event implement the same `Backend` interface against a server
  * (see docs/VERCEL.md). The UI only talks to this interface.
  */
-import { hashFlag, hashPassword, passwordProblem, randomId, randomSalt, sameHash, tempPassword } from "./crypto";
+import { hashFlag, hashPassword, passwordProblem, randomBelow, randomId, randomSalt, sameHash, tempPassword } from "./crypto";
 import { demoDB, emptyDB, makeUser } from "./seed";
+import { publicView } from "./view";
 import { attemptsLeft, defaultFinals, eventStatus, finalStandings, releaseStatus, solves, unlockedHints, WAVE_SIZE } from "./scoring";
 import { BUILTIN_SOUNDS, cleanEffect, CUE_KEYS, defaultSoundboard, MAX_SOUND_BYTES } from "./sounds";
-import type { BulkAction, Challenge, ChallengeFile, Finals, ChallengeType, Cue, CueKey, DB, Hint, NoticeLevel, Settings, SoundMeta, SubmitResult, Team, ThemeKey, User } from "./types";
+import type { BulkAction, Challenge, ChallengeFile, Finals, ChallengeType, Cue, CueKey, DB, GoldenTicket, Hint, NoticeLevel, RewardSet, Settings, SoundMeta, SubmitResult, Team, ThemeKey, User } from "./types";
 import { plainCipher, type Cipher } from "./vault";
 
 export interface Credential { team: string; displayName: string; username: string; password: string }
@@ -19,6 +20,8 @@ export interface ChallengeInput {
   flag?: string; caseSensitive: boolean; files: { name: string; url: string }[]; hints: Hint[]; maxAttempts: number; hidden: boolean;
   cues?: Partial<Record<CueKey, Cue>>;
   python?: { enabled: boolean; starter: string };
+  /** Golden ticket settings. Team assignments are kept apart (setGoldenAssignment) so an edit never undoes a draw. */
+  golden?: { enabled: boolean; message: string; sets: RewardSet[] };
 }
 export interface ParsedFile { items: ChallengeInput[]; errors: string[] }
 
@@ -56,6 +59,8 @@ export interface Backend {
   uploadFile(name: string, dataUrl: string): Promise<ChallengeFile>;
   /** Downloads a challenge file (private handouts need the login, or the testing password). */
   downloadFile(file: ChallengeFile): Promise<void>;
+  /** Golden ticket: fix which reward set a team gets (setId null = draw at random when the team solves). */
+  setGoldenAssignment(challengeId: string, teamId: string, setId: string | null): Promise<void>;
   /** Final results: weighting, judges and pitch scores. Players see nothing until publishFinals(true). */
   updateFinals(patch: Partial<Pick<Finals, "ctfWeight" | "pitchMax" | "judges" | "scores">>): Promise<void>;
   /** Publishes (freezes and shows) or hides the final results page. */
@@ -200,6 +205,38 @@ function cleanCues(cues: ChallengeInput["cues"]): Challenge["cues"] {
   return Object.keys(out).length ? out : undefined;
 }
 
+/**
+ * Cleans the golden-ticket settings an admin sent. Team assignments come from the saved challenge, never from
+ * the form, so an edit can't undo a draw that happened while the form was open. Assignments to sets that
+ * were removed are dropped.
+ */
+export function cleanGolden(input: ChallengeInput["golden"], existing: GoldenTicket | undefined): GoldenTicket | undefined {
+  if (!input) return existing;
+  const ids = new Set<string>();
+  const sets: RewardSet[] = (Array.isArray(input.sets) ? input.sets : []).slice(0, 50).map((s, i) => {
+    let id = /^rs-[a-z0-9]{4,16}$/.test(String(s?.id)) && !ids.has(String(s.id)) ? String(s.id) : randomId("rs-");
+    while (ids.has(id)) id = randomId("rs-");
+    ids.add(id);
+    const files = (Array.isArray(s?.files) ? s.files : [])
+      .map((f) => ({ name: String(f?.name ?? "").trim().slice(0, 100), url: String(f?.url ?? "").trim() }))
+      .filter((f) => f.name && f.url).slice(0, 10);
+    return { id, label: String(s?.label ?? "").trim().slice(0, 60) || `Set ${i + 1}`, files };
+  });
+  const assigned: Record<string, string> = {};
+  for (const [team, set] of Object.entries(existing?.assigned ?? {})) if (ids.has(set)) assigned[team] = set;
+  if (!input.enabled && !sets.length) return undefined;
+  return { enabled: !!input.enabled, message: String(input.message ?? "").trim().slice(0, 80), sets, assigned };
+}
+
+/** The set a team gets on solving: the one fixed for it, else a random set no other team has. null if none is left. */
+export function drawGoldenSet(g: GoldenTicket, teamId: string): RewardSet | null {
+  const fixed = g.sets.find((s) => s.id === g.assigned[teamId]);
+  if (fixed) return fixed;
+  const taken = new Set(Object.values(g.assigned));
+  const free = g.sets.filter((s) => !taken.has(s.id));
+  return free.length ? free[randomBelow(free.length)] : null;
+}
+
 /** Private handouts: stored apart from the event data, served by /api/file to people allowed to see them. */
 export const MAX_FILE_BYTES = 3 * 1024 * 1024;
 export const FILE_URL = "/api/file?id=";
@@ -335,11 +372,17 @@ export class LocalBackend implements Backend {
       return { ok: false, correct: false, message: "Too many attempts. Wait a minute and try again." };
     }
     const correct = sameHash(await hashFlag(value, c.flagSalt, c.caseSensitive), c.flagHash);
+    // Golden ticket: the first solve also fixes this team's reward set (no two teams share one).
+    const golden = correct && c.golden?.enabled ? drawGoldenSet(c.golden, u.teamId) : null;
     // Wrong guesses are kept for the review log; correct flags are never stored as typed.
-    this.commit((x) => x.submissions.push({ id: randomId("s-"), userId: u.id, teamId: u.teamId!, challengeId: c.id, value: correct ? "(correct flag)" : value.trim().slice(0, 100), correct, at: new Date().toISOString() }));
-    return correct
-      ? { ok: true, correct: true, points: c.points, message: `Deal! The sharks invested ${c.points} points in your team.` }
-      : { ok: true, correct: false, message: "Not quite. That flag isn't right." };
+    this.commit((x) => {
+      x.submissions.push({ id: randomId("s-"), userId: u.id, teamId: u.teamId!, challengeId: c.id, value: correct ? "(correct flag)" : value.trim().slice(0, 100), correct, at: new Date().toISOString() });
+      const g = golden && x.challenges.find((y) => y.id === c.id)?.golden;
+      if (g) g.assigned[u.teamId!] = golden.id;
+    });
+    if (!correct) return { ok: true, correct: false, message: "Not quite. That flag isn't right." };
+    return { ok: true, correct: true, points: c.points, message: `Deal! The sharks invested ${c.points} points in your team.`,
+      ...(c.golden?.enabled ? { golden: { message: c.golden.message, set: golden } } : {}) };
   }
 
   /** Opens a hint for the whole team. Its cost comes off the team's score straight away. */
@@ -410,6 +453,7 @@ export class LocalBackend implements Backend {
       hints: rest.hints.filter((h) => h.text.trim()).map((h) => ({ text: h.text.trim(), cost: Math.round(h.cost) || 0 })),
       maxAttempts: Math.round(rest.maxAttempts) || 0, cues: cleanCues(rest.cues),
       python: rest.python?.enabled ? { enabled: true, starter: String(rest.python.starter ?? "").slice(0, 20_000) } : undefined,
+      golden: cleanGolden(rest.golden, existing?.golden),
       waveId, releaseAt, flagSalt, flagHash };
   }
 
@@ -461,6 +505,23 @@ export class LocalBackend implements Backend {
       if (i >= 0) d.challenges[i] = c; else d.challenges.push(c);
     });
     return c;
+  }
+  /** Fixes (or with null, clears) the reward set a team gets from a golden-ticket challenge. Works before or after the team solves. */
+  async setGoldenAssignment(challengeId: string, teamId: string, setId: string | null) {
+    this.requireAdmin();
+    const c = this.state.challenges.find((x) => x.id === challengeId);
+    if (!c?.golden) throw new BackendError("That challenge has no golden ticket.");
+    if (!this.state.teams.some((t) => t.id === teamId)) throw new BackendError("That team no longer exists.");
+    if (setId !== null) {
+      const set = c.golden.sets.find((s) => s.id === setId);
+      if (!set) throw new BackendError("That reward set no longer exists.");
+      const other = Object.entries(c.golden.assigned).find(([t, s]) => s === setId && t !== teamId);
+      if (other) throw new BackendError(`"${set.label}" already belongs to ${this.state.teams.find((t) => t.id === other[0])?.name ?? "another team"}. Clear that team first.`);
+    }
+    this.commit((d) => {
+      const g = d.challenges.find((x) => x.id === challengeId)!.golden!;
+      if (setId === null) delete g.assigned[teamId]; else g.assigned[teamId] = setId;
+    });
   }
   async setRelease(id: string, releaseAt: string | null) {
     this.requireAdmin();
@@ -577,7 +638,7 @@ export class LocalBackend implements Backend {
     const id = file.url.slice(FILE_URL.length);
     const me = this.currentUser();
     const allowed = me?.role === "admin"
-      || (!!me && this.state.challenges.some((c) => c.files.some((f) => f.url === file.url) && !c.hidden && releaseStatus(c) === "live" && eventStatus(this.state) !== "not-started"));
+      || (!!me && publicView(this.state, me).challenges.some((c) => c.files.some((f) => f.url === file.url) || c.golden?.sets.some((s) => s.files.some((f) => f.url === file.url))));
     if (!allowed) throw new BackendError("That file isn't available.");
     const raw = this.storage.getItem(`ecocypher:file:${id}`);
     if (!raw) throw new BackendError("That file isn't available in this browser.");
@@ -716,6 +777,7 @@ export class LocalBackend implements Backend {
     this.commit((d) => {
       d.teams = d.teams.filter((t) => t.id !== id);
       d.users = d.users.filter((u) => u.teamId !== id);
+      for (const c of d.challenges) if (c.golden) delete c.golden.assigned[id];
       d.submissions = d.submissions.filter((s) => s.teamId !== id);
       d.hintUnlocks = d.hintUnlocks.filter((h) => h.teamId !== id);
     });
