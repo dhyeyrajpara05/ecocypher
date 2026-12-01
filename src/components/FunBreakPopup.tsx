@@ -11,7 +11,7 @@ export interface FunBreak {
   cta: string;
 }
 
-const BREAKS: FunBreak[] = [
+export const FUN_BREAKS: FunBreak[] = [
   {
     id: "pacman",
     url: "https://pacmanjd.neocities.org/",
@@ -43,7 +43,7 @@ export function funBreakForChallenge(challengeId: string): FunBreak | null {
   let h = 0;
   for (let i = 0; i < challengeId.length; i++) h = (h * 31 + challengeId.charCodeAt(i)) >>> 0;
   if (h % 5 >= 2) return null;
-  return BREAKS[h % BREAKS.length];
+  return FUN_BREAKS[h % FUN_BREAKS.length];
 }
 
 function BreakArt({ kind }: { kind: FunBreak["id"] }) {

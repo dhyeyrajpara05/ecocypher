@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { DealPopup, pickDealEffect, playDeal } from "../../components/Deal";
 import { DEFAULT_TEXT, MemePopup, pickEffect, playSound } from "../../components/Faaah";
+import { FUN_BREAKS, FunBreakPopup, type FunBreak } from "../../components/FunBreakPopup";
 import { useRun, useToast } from "../../components/ui";
 import { BUILTIN_SOUNDS, CUE_KEYS, CUE_LABELS, effectsFor, MAX_SOUND_BYTES } from "../../data/sounds";
 import { useBackend, useDB } from "../../data/store";
@@ -84,6 +85,7 @@ export default function Soundboard() {
   const toast = useToast();
   const { preview, popups } = usePreview();
   const [draft, setDraft] = useState<Partial<Record<CueKey, Cue>>>({});
+  const [funPreview, setFunPreview] = useState<{ n: number; item: FunBreak | null }>({ n: 0, item: null });
   const [busy, setBusy] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const usedBy = (ref: string) =>
@@ -129,6 +131,26 @@ export default function Soundboard() {
       </section>
 
       <section className="panel p-5">
+        <div className="mb-3">
+          <h2 className="text-[17px] font-semibold">Fun-break pop-ups</h2>
+          <p className="text-[13px] text-deep/60">Shown to players after solving selected challenges to keep energy up.</p>
+        </div>
+        <ul className="divide-y divide-fin-200/70">
+          {FUN_BREAKS.map((b) => (
+            <li key={b.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+              <div>
+                <p className="font-semibold text-deep">{b.title} <span className="ml-1.5 text-[12px] font-normal text-deep/55">({b.badge})</span></p>
+                <p className="text-[13px] text-deep/60">{b.url}</p>
+              </div>
+              <button type="button" className="btn btn-line btn-sm" onClick={() => setFunPreview((p) => ({ n: p.n + 1, item: b }))}>
+                Preview
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="panel p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-[17px] font-semibold">Sound library</h2>
@@ -154,6 +176,7 @@ export default function Soundboard() {
         </ul>
       </section>
       {popups}
+      <FunBreakPopup trigger={funPreview.n} item={funPreview.item} />
     </div>
   );
 }
