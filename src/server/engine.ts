@@ -131,25 +131,30 @@ function secretOf(env: Env) {
   if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 16) throw new Error("SESSION_SECRET is not set (use at least 16 random characters).");
   return env.SESSION_SECRET;
 }
-/** The token is tied to the password and active session id, so a password reset or new login signs out older browsers. */
+/** The token is tied to the password, and for players to their active session id so a new login signs out older browsers. */
 async function sign(env: Env, u: User) {
-  const sid = u.sessionId ?? "";
+  const sid = u.role === "player" ? (u.sessionId ?? "") : "";
   const body = `${u.id}.${Date.now() + TOKEN_HOURS * 3600_000}.${u.passwordHash.slice(0, 12)}.${sid}`;
   return `${body}.${await hmac(secretOf(env), body)}`;
 }
 async function verify(env: Env, db: DB, token: string | null): Promise<User | null> {
   if (!token) return null;
   const parts = token.split(".");
-  if (parts.length !== 5) return null;
-  const [id, exp, fp, sid, sig] = parts;
+  if (parts.length !== 4 && parts.length !== 5) return null;
+  const id = parts[0], exp = parts[1], fp = parts[2];
+  const sid = parts.length === 5 ? parts[3] : "";
+  const sig = parts.length === 5 ? parts[4] : parts[3];
   if (Number(exp) < Date.now()) return null;
-  const want = await hmac(secretOf(env), `${id}.${exp}.${fp}.${sid}`);
+  const payload = parts.length === 5 ? `${id}.${exp}.${fp}.${sid}` : `${id}.${exp}.${fp}`;
+  const want = await hmac(secretOf(env), payload);
   if (want.length !== sig.length) return null;
   let diff = 0;
   for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
   if (diff) return null;
   const u = db.users.find((x) => x.id === id);
-  return u && u.passwordHash.slice(0, 12) === fp && (u.sessionId ?? "") === sid ? u : null;
+  if (!u || u.passwordHash.slice(0, 12) !== fp) return null;
+  if (u.role === "admin") return u;
+  return (u.sessionId ?? "") === sid ? u : null;
 }
 
 // ------------------------------------------------------------------ data

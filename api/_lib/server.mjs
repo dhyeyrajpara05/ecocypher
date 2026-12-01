@@ -755,6 +755,11 @@ var LocalBackend = class {
   }
   async checkPassword(u, password, msg) {
     if (!u || !sameHash(await hashPassword(password, u.passwordSalt), u.passwordHash)) throw new BackendError(msg);
+    if (u.role === "admin") {
+      this.storage.setItem(SESSION, u.id);
+      this.emit();
+      return u;
+    }
     const nowIso = (/* @__PURE__ */ new Date()).toISOString();
     const activeSessionMs = 8 * 36e5;
     const hadActiveSession = !!u.sessionId && !!u.sessionAt && Date.now() - Date.parse(u.sessionAt) < activeSessionMs;
@@ -792,7 +797,7 @@ var LocalBackend = class {
   }
   logout() {
     const id = this.storage.getItem(SESSION);
-    if (id && this.state.users.some((u) => u.id === id && u.sessionId)) {
+    if (id && this.state.users.some((u) => u.id === id && u.role === "player" && u.sessionId)) {
       this.commit((d) => {
         const u = d.users.find((x) => x.id === id);
         if (u) {
@@ -1586,23 +1591,28 @@ function secretOf(env) {
   return env.SESSION_SECRET;
 }
 async function sign(env, u) {
-  const sid = u.sessionId ?? "";
+  const sid = u.role === "player" ? u.sessionId ?? "" : "";
   const body = `${u.id}.${Date.now() + TOKEN_HOURS * 36e5}.${u.passwordHash.slice(0, 12)}.${sid}`;
   return `${body}.${await hmac(secretOf(env), body)}`;
 }
 async function verify(env, db, token) {
   if (!token) return null;
   const parts = token.split(".");
-  if (parts.length !== 5) return null;
-  const [id, exp, fp, sid, sig] = parts;
+  if (parts.length !== 4 && parts.length !== 5) return null;
+  const id = parts[0], exp = parts[1], fp = parts[2];
+  const sid = parts.length === 5 ? parts[3] : "";
+  const sig = parts.length === 5 ? parts[4] : parts[3];
   if (Number(exp) < Date.now()) return null;
-  const want = await hmac(secretOf(env), `${id}.${exp}.${fp}.${sid}`);
+  const payload = parts.length === 5 ? `${id}.${exp}.${fp}.${sid}` : `${id}.${exp}.${fp}`;
+  const want = await hmac(secretOf(env), payload);
   if (want.length !== sig.length) return null;
   let diff = 0;
   for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
   if (diff) return null;
   const u = db.users.find((x) => x.id === id);
-  return u && u.passwordHash.slice(0, 12) === fp && (u.sessionId ?? "") === sid ? u : null;
+  if (!u || u.passwordHash.slice(0, 12) !== fp) return null;
+  if (u.role === "admin") return u;
+  return (u.sessionId ?? "") === sid ? u : null;
 }
 async function load(kv2, env) {
   const got = await kv2.read();

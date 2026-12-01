@@ -329,6 +329,11 @@ export class LocalBackend implements Backend {
 
   private async checkPassword(u: User | undefined, password: string, msg: string) {
     if (!u || !sameHash(await hashPassword(password, u.passwordSalt), u.passwordHash)) throw new BackendError(msg);
+    if (u.role === "admin") {
+      this.storage.setItem(SESSION, u.id);
+      this.emit();
+      return u;
+    }
     const nowIso = new Date().toISOString();
     const activeSessionMs = 8 * 3600_000;
     const hadActiveSession = !!u.sessionId && !!u.sessionAt && Date.now() - Date.parse(u.sessionAt) < activeSessionMs;
@@ -366,7 +371,7 @@ export class LocalBackend implements Backend {
   }
   logout() {
     const id = this.storage.getItem(SESSION);
-    if (id && this.state.users.some((u) => u.id === id && u.sessionId)) {
+    if (id && this.state.users.some((u) => u.id === id && u.role === "player" && u.sessionId)) {
       this.commit((d) => {
         const u = d.users.find((x) => x.id === id);
         if (u) { u.sessionId = null; u.sessionAt = null; }

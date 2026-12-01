@@ -295,5 +295,13 @@ describe("single-session enforcement", () => {
     expect((await call(tok2, "logout")).status).toBe(200);
     expect((await call(null, "loginMember", "t4", "t4-u1", DEMO_PLAYER_PASSWORD)).status).toBe(200);
     expect((await state(a)).body.view.adminAlerts).toHaveLength(0);
+
+    // 4. Other players and multiple admin sessions remain logged in unaffected
+    const otherPlayer = (await call(null, "loginMember", "t4", "t4-u2", DEMO_PLAYER_PASSWORD)).body.token!;
+    const a2 = (await call(null, "login", DEMO_ADMIN.username, "Tidal-Kelp-7392")).body.token!;
+    expect((await state(a)).body.me).toBe("u-admin");
+    expect((await state(a2)).body.me).toBe("u-admin");
+    expect((await state(otherPlayer)).body.me).toBe("t4-u2");
+    expect((await state(a)).body.view.adminAlerts).toHaveLength(0);
   }, 60_000);
 });
