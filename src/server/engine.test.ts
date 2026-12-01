@@ -305,3 +305,30 @@ describe("single-session enforcement", () => {
     expect((await state(a)).body.view.adminAlerts).toHaveLength(0);
   }, 60_000);
 });
+
+describe("hidden pearl easter egg", () => {
+  it("awards +10 bonus points once per team while live", async () => {
+    const { scoreboard } = await import("../data/scoring");
+    const a = await adminToken();
+    const p1 = await playerToken(); // t4-u1
+    const before = scoreboard((await state(p1)).body.view).find((r) => r.teamId === "t4")!.score;
+
+    const first = await call(p1, "claimEasterEgg");
+    expect(first.status).toBe(200);
+    expect(first.body.result).toMatchObject({ awarded: true, points: 10 });
+    expect(scoreboard((await state(p1)).body.view).find((r) => r.teamId === "t4")!.score).toBe(before + 10);
+
+    // Second claim by a teammate gives no extra points
+    const p2 = (await call(null, "loginMember", "t4", "t4-u2", DEMO_PLAYER_PASSWORD)).body.token!;
+    const second = await call(p2, "claimEasterEgg");
+    expect(second.status).toBe(200);
+    expect(second.body.result).toMatchObject({ awarded: false, points: 0 });
+    expect(scoreboard((await state(p2)).body.view).find((r) => r.teamId === "t4")!.score).toBe(before + 10);
+
+    // Admins cannot claim, and claiming when not live is refused
+    expect((await call(a, "claimEasterEgg")).status).toBe(400);
+    await call(a, "resetTimer");
+    const p3 = (await call(null, "loginMember", "t3", "t3-u1", DEMO_PLAYER_PASSWORD)).body.token!;
+    expect((await call(p3, "claimEasterEgg")).status).toBe(400);
+  }, 60_000);
+});

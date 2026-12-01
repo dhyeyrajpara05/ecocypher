@@ -37,6 +37,7 @@ export interface Backend {
   changePassword(current: string, next: string): Promise<void>;
   submitFlag(challengeId: string, value: string, turnstileToken?: string): Promise<SubmitResult>;
   unlockHint(challengeId: string, index: number): Promise<Hint>;
+  claimEasterEgg?(): Promise<{ awarded: boolean; points: number; message: string }>;
   // admin: event
   updateSettings(patch: Partial<Settings>): Promise<void>;
   startTimer(): Promise<void>;
@@ -437,6 +438,21 @@ export class LocalBackend implements Backend {
     if (eventStatus(this.state) !== "live") throw new BackendError("Hints open while the clock is running.");
     this.commit((d) => d.hintUnlocks.push({ id: randomId("h-"), teamId: u.teamId!, userId: u.id, challengeId: c.id, index, cost: hint.cost, at: new Date().toISOString() }));
     return hint;
+  }
+
+  /** Hidden Easter egg on the challenges page: awards +10 bonus points once per team while live. */
+  async claimEasterEgg(): Promise<{ awarded: boolean; points: number; message: string }> {
+    const u = this.requireUser();
+    if (u.role !== "player" || !u.teamId) throw new BackendError("Only team members can claim this Easter egg.");
+    if (eventStatus(this.state) !== "live") throw new BackendError("The Easter egg unlocks while the event clock is running.");
+    if ((this.state.eggClaims ?? []).some((e) => e.teamId === u.teamId)) {
+      return { awarded: false, points: 0, message: "Your team already found the Hidden Pearl (+10 pts)." };
+    }
+    this.commit((d) => {
+      d.eggClaims ??= [];
+      d.eggClaims.push({ id: randomId("egg-"), teamId: u.teamId!, userId: u.id, points: 10, at: new Date().toISOString() });
+    });
+    return { awarded: true, points: 10, message: "Hidden Pearl found! +10 bonus points for your team." };
   }
 
   // ---------------------------------------------------------------- admin: event

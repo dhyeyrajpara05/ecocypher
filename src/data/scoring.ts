@@ -74,10 +74,11 @@ export function scoreboard(db: DB, opts: { until?: Date } = {}): ScoreRow[] {
       .map((u) => ({ userId: u.id, name: u.displayName, points: 0, solves: 0 }));
     rows.set(t.id, { rank: 0, teamId: t.id, teamName: t.name, score: 0, solves: 0, hintCost: 0, lastSolveAt: null, members, history: [] });
   }
-  // Solves add points; opened hints take points away from the team. Both move the "reached this score" time.
+  // Solves and Easter egg bonuses add points; opened hints take points away. All move the "reached this score" time.
   const cutoff = opts.until ? opts.until.getTime() : Infinity;
   const events = [
     ...solves(db, opts.until).map((s) => ({ kind: "solve" as const, at: s.at, teamId: s.teamId, userId: s.userId, delta: pts.get(s.challengeId) })),
+    ...(db.eggClaims ?? []).filter((e) => Date.parse(e.at) <= cutoff).map((e) => ({ kind: "bonus" as const, at: e.at, teamId: e.teamId, userId: e.userId, delta: e.points })),
     ...(db.hintUnlocks ?? []).filter((h) => Date.parse(h.at) <= cutoff && h.cost > 0 && !archived.has(h.challengeId)).map((h) => ({ kind: "hint" as const, at: h.at, teamId: h.teamId, userId: h.userId, delta: -h.cost })),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   for (const e of events) {
@@ -87,14 +88,14 @@ export function scoreboard(db: DB, opts: { until?: Date } = {}): ScoreRow[] {
     row.lastSolveAt = e.at;
     row.history.push({ at: e.at, score: row.score });
     if (e.kind === "hint") { row.hintCost -= e.delta; continue; }
-    row.solves += 1;
+    if (e.kind === "solve") row.solves += 1;
     let m = row.members.find((x) => x.userId === e.userId);
     if (!m) {
       m = { userId: e.userId, name: userName.get(e.userId) ?? "Former member", points: 0, solves: 0 };
       row.members.push(m);
     }
     m.points += e.delta;
-    m.solves += 1;
+    if (e.kind === "solve") m.solves += 1;
   }
   const list = [...rows.values()].sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;

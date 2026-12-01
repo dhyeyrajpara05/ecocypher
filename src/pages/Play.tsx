@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { AgentNotice } from "../components/AgentNotice";
 import { EasterEggs } from "../components/EasterEggs";
+import { HiddenPearl } from "../components/HiddenPearl";
 import { PythonWorkspace } from "../python/PythonWorkspace";
 import { DealPopup, pickDealEffect, playDeal } from "../components/Deal";
 import { GoldenPanel, GoldenReveal, Star } from "../components/Golden";
@@ -518,6 +519,7 @@ export default function Play() {
       <Footer />
       <ChallengeModal c={current} now={now} onClose={() => setOpenId(null)} />
       <EasterEggs />
+      <HiddenPearl />
     </div>
   );
 }

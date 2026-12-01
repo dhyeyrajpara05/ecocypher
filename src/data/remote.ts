@@ -117,6 +117,7 @@ export class RemoteBackend implements Backend {
   changePassword(current: string, next: string) { return this.call<void>("changePassword", current, next); }
   submitFlag(challengeId: string, value: string, turnstileToken?: string) { return this.callWithContext<SubmitResult>("submitFlag", [challengeId, value], turnstileToken); }
   unlockHint(challengeId: string, index: number) { return this.call<Hint>("unlockHint", challengeId, index); }
+  claimEasterEgg() { return this.call<{ awarded: boolean; points: number; message: string }>("claimEasterEgg"); }
 
   updateSettings(patch: Partial<Settings>) { return this.call<void>("updateSettings", patch); }
   startTimer() { return this.call<void>("startTimer"); }

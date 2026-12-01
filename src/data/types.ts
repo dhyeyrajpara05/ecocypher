@@ -63,6 +63,14 @@ export interface HintUnlock {
   at: string;
 }
 
+export interface EggClaim {
+  id: string;
+  teamId: string;
+  userId: string;
+  points: number;
+  at: string;
+}
+
 export interface ChallengeFile {
   name: string;
   url: string;
@@ -189,6 +197,8 @@ export interface DB {
   challenges: Challenge[];
   submissions: Submission[];
   hintUnlocks: HintUnlock[];
+  /** Team claims for the hidden Easter egg bonus (+10 points once per team). */
+  eggClaims?: EggClaim[];
   notifications: Notification[];
   /** Admin-only alerts (e.g. concurrent-login takeovers). Never sent to players. */
   adminAlerts?: AdminAlert[];

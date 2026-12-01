@@ -360,6 +360,7 @@ function scoreboard(db, opts = {}) {
   const cutoff = opts.until ? opts.until.getTime() : Infinity;
   const events = [
     ...solves(db, opts.until).map((s) => ({ kind: "solve", at: s.at, teamId: s.teamId, userId: s.userId, delta: pts.get(s.challengeId) })),
+    ...(db.eggClaims ?? []).filter((e) => Date.parse(e.at) <= cutoff).map((e) => ({ kind: "bonus", at: e.at, teamId: e.teamId, userId: e.userId, delta: e.points })),
     ...(db.hintUnlocks ?? []).filter((h) => Date.parse(h.at) <= cutoff && h.cost > 0 && !archived.has(h.challengeId)).map((h) => ({ kind: "hint", at: h.at, teamId: h.teamId, userId: h.userId, delta: -h.cost }))
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   for (const e of events) {
@@ -372,14 +373,14 @@ function scoreboard(db, opts = {}) {
       row.hintCost -= e.delta;
       continue;
     }
-    row.solves += 1;
+    if (e.kind === "solve") row.solves += 1;
     let m = row.members.find((x) => x.userId === e.userId);
     if (!m) {
       m = { userId: e.userId, name: userName.get(e.userId) ?? "Former member", points: 0, solves: 0 };
       row.members.push(m);
     }
     m.points += e.delta;
-    m.solves += 1;
+    if (e.kind === "solve") m.solves += 1;
   }
   const list = [...rows.values()].sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
@@ -481,6 +482,9 @@ function publicView(db, me, now = /* @__PURE__ */ new Date()) {
   v.submissions = db.submissions.filter((s) => liveIds.has(s.challengeId) && othersVisible(s.teamId, s.at) && (s.correct || team !== null && s.teamId === team)).map((s) => team !== null && s.teamId === team ? { ...s } : publicSolve(s));
   const archived = new Set(db.challenges.filter((c) => c.archivedAt).map((c) => c.id));
   v.hintUnlocks = db.hintUnlocks.filter((h) => !archived.has(h.challengeId) && othersVisible(h.teamId, h.at)).map((h) => team !== null && h.teamId === team ? { ...h } : { teamId: h.teamId, challengeId: h.challengeId, index: h.index, cost: h.cost, at: h.at });
+  if (db.eggClaims) {
+    v.eggClaims = db.eggClaims.filter((e) => othersVisible(e.teamId, e.at));
+  }
   if (db.finals?.published && db.finals.snapshot) {
     v.finals = { ctfWeight: db.finals.ctfWeight, pitchMax: db.finals.pitchMax, judges: [], scores: {}, published: true, publishedAt: db.finals.publishedAt, snapshot: db.finals.snapshot };
   } else delete v.finals;
@@ -871,6 +875,20 @@ var LocalBackend = class {
     if (eventStatus(this.state) !== "live") throw new BackendError("Hints open while the clock is running.");
     this.commit((d) => d.hintUnlocks.push({ id: randomId("h-"), teamId: u.teamId, userId: u.id, challengeId: c.id, index, cost: hint.cost, at: (/* @__PURE__ */ new Date()).toISOString() }));
     return hint;
+  }
+  /** Hidden Easter egg on the challenges page: awards +10 bonus points once per team while live. */
+  async claimEasterEgg() {
+    const u = this.requireUser();
+    if (u.role !== "player" || !u.teamId) throw new BackendError("Only team members can claim this Easter egg.");
+    if (eventStatus(this.state) !== "live") throw new BackendError("The Easter egg unlocks while the event clock is running.");
+    if ((this.state.eggClaims ?? []).some((e) => e.teamId === u.teamId)) {
+      return { awarded: false, points: 0, message: "Your team already found the Hidden Pearl (+10 pts)." };
+    }
+    this.commit((d) => {
+      d.eggClaims ??= [];
+      d.eggClaims.push({ id: randomId("egg-"), teamId: u.teamId, userId: u.id, points: 10, at: (/* @__PURE__ */ new Date()).toISOString() });
+    });
+    return { awarded: true, points: 10, message: "Hidden Pearl found! +10 bonus points for your team." };
   }
   // ---------------------------------------------------------------- admin: event
   async updateSettings(patch) {
@@ -1448,6 +1466,7 @@ var METHODS = /* @__PURE__ */ new Set([
   "changePassword",
   "submitFlag",
   "unlockHint",
+  "claimEasterEgg",
   "updateSettings",
   "startTimer",
   "extendTimer",
