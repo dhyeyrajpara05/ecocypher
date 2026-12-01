@@ -389,6 +389,12 @@ export default function Play() {
   const waves = [...db.waves].sort((a, b) => b.number - a.number);
   const singles = visible.filter((c) => !c.waveId).sort((a, b) => Date.parse(b.releaseAt!) - Date.parse(a.releaseAt!));
   const isFresh = (c: Challenge) => now.getTime() - Date.parse(c.releaseAt!) < 15 * 60_000;
+  const recentSolves = solves(db)
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, 8);
+  const teamNames = new Map(db.teams.map((t) => [t.id, t.name]));
+  const chById = new Map(db.challenges.map((c) => [c.id, c]));
+  const tyById = new Map(db.types.map((t) => [t.id, t]));
   const grid = (list: Challenge[]) => (
     <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {list.map((c) => <li key={c.id}><Card c={c} solved={mySolved.has(c.id)} solvedBy={counts.get(c.id) ?? 0} onOpen={() => setOpenId(c.id)} fresh={isFresh(c)} /></li>)}
@@ -478,6 +484,35 @@ export default function Play() {
               );
             })}
           </>
+        )}
+
+        {db.settings.scoreboardVisible && recentSolves.length > 0 && (
+          <section className="panel mt-12 p-5" aria-label="Live solves in the tank">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[17px] font-bold">Live solves in the tank</h2>
+              <a href="#/scoreboard" className="text-[13px] font-semibold text-kelp underline-offset-4 hover:underline">Full scoreboard</a>
+            </div>
+            <ul className="divide-y divide-fin-200/60">
+              {recentSolves.map((s) => {
+                const ch = chById.get(s.challengeId);
+                const ty = ch ? tyById.get(ch.typeId) : undefined;
+                const mine = s.teamId === user.teamId;
+                return (
+                  <li key={`${s.teamId}:${s.challengeId}:${s.at}`} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[14px]">
+                    <span className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-kelp" aria-hidden="true" />
+                      <b className={mine ? "text-kelp-600" : "text-deep"}>{teamNames.get(s.teamId) ?? "Team"}{mine ? " (you)" : ""}</b>
+                      <span className="text-deep/70">solved</span>
+                      <b>{ch?.title ?? "Challenge"}</b>
+                      {ty && <TypeChip type={ty} />}
+                      {ch && <span className="tabular text-[13px] font-semibold text-brass-600">+{ch.points} pts</span>}
+                    </span>
+                    <span className="shrink-0 text-[12.5px] text-deep/55 tabular">{ago(s.at, now)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         )}
       </main>
       <Footer />

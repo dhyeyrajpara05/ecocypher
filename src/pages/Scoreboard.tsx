@@ -3,11 +3,11 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { SiteHeader } from "../components/SiteHeader";
 import { Footer } from "../components/chrome";
-import { CountUp, Empty } from "../components/ui";
-import { scoreboard } from "../data/scoring";
+import { CountUp, Empty, TypeChip } from "../components/ui";
+import { scoreboard, solves } from "../data/scoring";
 import { useDB, useNow, useUser } from "../data/store";
 import type { ScoreRow } from "../data/types";
-import { clock, dateTime } from "../lib/format";
+import { ago, clock, dateTime } from "../lib/format";
 
 function Chart({ rows, start, end, colourOf }: { rows: ScoreRow[]; start: number; end: number; colourOf: (id: string) => string }) {
   const top = rows.slice(0, 5).filter((r) => r.score > 0);
@@ -147,6 +147,12 @@ export default function Scoreboard() {
   const end = Math.min(now.getTime(), frozen ? frozen.getTime() : Infinity);
   const colourOf = (id: string) => SHARK[Math.max(0, db.teams.findIndex((t) => t.id === id)) % SHARK.length];
   const { move, party } = useRankMoves(rows);
+  const recentSolves = solves(db, frozen && frozen < now ? frozen : undefined)
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+    .slice(0, 15);
+  const teamNames = new Map(db.teams.map((t) => [t.id, t.name]));
+  const challengesById = new Map(db.challenges.map((c) => [c.id, c]));
+  const typesById = new Map(db.types.map((t) => [t.id, t]));
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -227,6 +233,41 @@ export default function Scoreboard() {
                 })}
               </ol>
             </LayoutGroup>
+            <section className="panel mt-8 p-5" aria-label="Live solve feed">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-[16px] font-semibold">Live solve feed</h2>
+                <span className="text-[12.5px] text-deep/55">Updates every few seconds</span>
+              </div>
+              {recentSolves.length === 0 ? (
+                <p className="text-[14px] text-deep/60">No challenges solved yet.</p>
+              ) : (
+                <ul className="divide-y divide-fin-200/60">
+                  <AnimatePresence initial={false}>
+                    {recentSolves.map((s) => {
+                      const ch = challengesById.get(s.challengeId);
+                      const ty = ch ? typesById.get(ch.typeId) : undefined;
+                      const mine = user?.teamId === s.teamId;
+                      return (
+                        <motion.li key={`${s.teamId}:${s.challengeId}:${s.at}`} layout
+                          initial={{ opacity: 0, backgroundColor: "#DCF1E8" }} animate={{ opacity: 1, backgroundColor: "#ffffff" }}
+                          transition={{ duration: 1.1 }}
+                          className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-[14px]">
+                          <span className="flex min-w-0 flex-wrap items-center gap-2">
+                            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-kelp" aria-hidden="true" />
+                            <b className={mine ? "text-kelp-600" : "text-deep"}>{teamNames.get(s.teamId) ?? "Team"}</b>
+                            <span className="text-deep/70">solved</span>
+                            <b>{ch?.title ? ch.title : `a ${ty?.name ?? "CTF"} challenge`}</b>
+                            {ty && <TypeChip type={ty} />}
+                            {ch && <span className="tabular text-[13px] font-semibold text-brass-600">+{ch.points} pts</span>}
+                          </span>
+                          <span className="shrink-0 text-[12.5px] text-deep/55 tabular">{ago(s.at, now)}</span>
+                        </motion.li>
+                      );
+                    })}
+                  </AnimatePresence>
+                </ul>
+              )}
+            </section>
           </>
         )}
       </main>

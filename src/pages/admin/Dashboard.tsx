@@ -52,6 +52,26 @@ export default function Dashboard() {
   const active = new Set(db.submissions.filter((x) => now.getTime() - Date.parse(x.at) < 15 * 60_000).map((x) => x.teamId)).size;
   const byType = db.types.map((ty) => ({ ty, n: s.filter((x) => db.challenges.find((c) => c.id === x.challengeId)?.typeId === ty.id).length }));
   const maxType = Math.max(1, ...byType.map((x) => x.n));
+  const ptsByChallenge = new Map(db.challenges.filter((c) => !c.archivedAt).map((c) => [c.id, c.points]));
+  const participantMap = new Map<string, { userId: string; name: string; teamName: string; solves: number; points: number; lastAt: number }>();
+  for (const x of s) {
+    const u = db.users.find((y) => y.id === x.userId);
+    const t = db.teams.find((y) => y.id === x.teamId);
+    const cur = participantMap.get(x.userId) ?? {
+      userId: x.userId,
+      name: u?.displayName ?? "Unknown",
+      teamName: t?.name ?? "Unknown team",
+      solves: 0,
+      points: 0,
+      lastAt: 0,
+    };
+    cur.solves += 1;
+    cur.points += ptsByChallenge.get(x.challengeId) ?? 0;
+    cur.lastAt = Math.max(cur.lastAt, Date.parse(x.at));
+    participantMap.set(x.userId, cur);
+  }
+  const topParticipants = [...participantMap.values()]
+    .sort((a, b) => b.solves - a.solves || b.points - a.points || a.lastAt - b.lastAt);
   const name = (id: string) => db.users.find((u) => u.id === id)?.displayName ?? "Unknown";
   const team = (id: string) => db.teams.find((x) => x.id === id)?.name ?? "Unknown team";
   const title = (id: string) => db.challenges.find((c) => c.id === id)?.title ?? "Deleted challenge";
@@ -158,6 +178,23 @@ export default function Dashboard() {
                 </li>
               ))}
             </ol>
+          </section>
+          <section className="panel p-5">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-[16px] font-semibold">Top participants</h2>
+              <span className="text-[12.5px] text-deep/55">By challenges solved</span>
+            </div>
+            {topParticipants.length === 0 ? <p className="text-[14px] text-deep/60">No solves recorded yet.</p> : (
+              <ol className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                {topParticipants.map((p, i) => (
+                  <li key={p.userId} className="grid grid-cols-[1.75rem_1fr_auto] items-center gap-2 text-[14px]">
+                    <span className={`grid h-6 w-6 place-items-center rounded-full font-display text-[12px] font-bold ${i === 0 ? "bg-brass text-deep" : "bg-foam text-deep/60"}`}>{i + 1}</span>
+                    <span className="min-w-0 truncate font-medium">{p.name} <span className="font-normal text-deep/55">({p.teamName})</span></span>
+                    <span className="tabular text-right font-semibold text-kelp-600">{p.solves} solved <span className="text-[12px] font-normal text-deep/55">· {p.points} pts</span></span>
+                  </li>
+                ))}
+              </ol>
+            )}
           </section>
           <section className="panel p-5">
             <div className="mb-3 flex items-center justify-between"><h2 className="text-[16px] font-semibold">Up next</h2><Link className="text-[13px] font-semibold text-kelp" to="library">Library</Link></div>
