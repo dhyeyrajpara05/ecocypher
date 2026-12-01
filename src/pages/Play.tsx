@@ -5,6 +5,7 @@ import { EasterEggs } from "../components/EasterEggs";
 import { HiddenPearl } from "../components/HiddenPearl";
 import { PythonWorkspace } from "../python/PythonWorkspace";
 import { DealPopup, pickDealEffect, playDeal } from "../components/Deal";
+import { FunBreakPopup, funBreakForChallenge, type FunBreak } from "../components/FunBreakPopup";
 import { GoldenPanel, GoldenReveal, Star } from "../components/Golden";
 import { MemePopup, pickEffect, playSound, preloadSound, useMute } from "../components/Faaah";
 import { cueFor, CUE_KEYS } from "../data/sounds";
@@ -77,6 +78,7 @@ function ChallengeModal({ c, now, onClose }: { c: Challenge | null; now: Date; o
   const [dealText, setDealText] = useState("");
   const [dealEffect, setDealEffect] = useState("stamp");
   const [golden, setGolden] = useState<{ n: number; message: string; set: RewardSet | null }>({ n: 0, message: "", set: null });
+  const [funBreak, setFunBreak] = useState<{ n: number; item: FunBreak | null; delayMs: number }>({ n: 0, item: null, delayMs: 2600 });
   // Load this challenge's meme sounds as soon as it opens, so they play without delay.
   useEffect(() => {
     setTurnstileToken(null);
@@ -144,7 +146,11 @@ function ChallengeModal({ c, now, onClose }: { c: Challenge | null; now: Date; o
         const f = fire("correct");
         // A golden ticket gets its own gold reveal (which stays up for the downloads) instead of the usual "DEAL!".
         if (r.golden) { const g = r.golden; setGolden((x) => ({ n: x.n + 1, message: g.message, set: g.set })); }
-        else { setDealText(f.cue.text); setDealEffect(pickDealEffect(f.cue.effect)); setDealSecs(f.cue.seconds); void f.length.then(setDealSecs); setWon((x) => x + 1); }
+        else {
+          setDealText(f.cue.text); setDealEffect(pickDealEffect(f.cue.effect)); setDealSecs(f.cue.seconds); void f.length.then(setDealSecs); setWon((x) => x + 1);
+          const fb = funBreakForChallenge(c.id);
+          if (fb) setFunBreak((x) => ({ n: x.n + 1, item: fb, delayMs: Math.round(f.cue.seconds * 1000) }));
+        }
         toast(`${c.title}: +${r.points} points for your team`, "ok");
       }
       if (r.ok && !r.correct) {
@@ -236,9 +242,18 @@ function ChallengeModal({ c, now, onClose }: { c: Challenge | null; now: Date; o
           <div className="relative mt-7 border-t border-fin-200/70 pt-6">
             {celebrate > 0 && <Coins key={celebrate} />}
             {solve ? (
-              <motion.p initial={{ scale: .95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="rounded-2xl bg-kelp-100 px-4 py-3 text-[15px] text-kelp-600">
-                <b>Deal done.</b> {solver?.id === user.id ? "You" : solver?.displayName ?? "Your team"} solved this {ago(solve.at)} for {c.points} points.
-              </motion.p>
+              <motion.div initial={{ scale: .95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="rounded-2xl bg-kelp-100 px-4 py-3 text-[15px] text-kelp-600">
+                <p><b>Deal done.</b> {solver?.id === user.id ? "You" : solver?.displayName ?? "Your team"} solved this {ago(solve.at)} for {c.points} points.</p>
+                {(() => {
+                  const fb = funBreakForChallenge(c.id);
+                  return fb ? (
+                    <p className="mt-1.5 text-[13.5px]">
+                      Bonus break unlocked:{" "}
+                      <a href={fb.url} target="_blank" rel="noopener noreferrer" className="font-semibold underline underline-offset-2">{fb.cta} ↗</a>
+                    </p>
+                  ) : null;
+                })()}
+              </motion.div>
             ) : clockState.status !== "live" ? (
               <p className="rounded-2xl border border-brass/40 bg-brass-100/60 px-4 py-3 text-[15px] text-deep/80">{clockState.status === "ended" ? <><b>Time's up.</b> Flags can no longer be submitted.</> : <><b>The flag box opens when the event clock starts.</b> The organisers start it at kickoff; this page updates by itself.</>}</p>
             ) : left <= 0 ? (
@@ -283,6 +298,7 @@ function ChallengeModal({ c, now, onClose }: { c: Challenge | null; now: Date; o
       </Modal>
       <MemePopup trigger={meme.n} mood={meme.mood} text={meme.text} effect={meme.effect} seconds={meme.seconds} />
       <DealPopup trigger={won} points={wonPoints} title={c?.title ?? "this challenge"} text={dealText} effect={dealEffect} seconds={dealSecs} />
+      <FunBreakPopup trigger={funBreak.n} item={funBreak.item} delayMs={funBreak.delayMs} />
       <GoldenReveal trigger={golden.n} points={wonPoints} message={golden.message} set={golden.set} />
     </>
   );
