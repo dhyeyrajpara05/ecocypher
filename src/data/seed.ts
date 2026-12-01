@@ -80,21 +80,21 @@ export async function demoDB(): Promise<DB> {
   };
   db.challenges = [
     ch("c1", "w1", "type-3", "plastics", "The Receipt Trail", 100, -110,
-      "Procurement says campus went plastic-free in January. The canteen receipts say otherwise.\n\nHow many plastic straws were bought in March? Submit as ECO{straw-<number>}.",
+      "Procurement says campus went plastic-free in January. The canteen receipts say otherwise.\n\nHow many plastic straws were bought in March? Submit as SHARK{straw-<number>}.",
       [{ text: "Look at the unit, not just the quantity.", cost: 10 }, { text: "A box holds 40 straws.", cost: 30 }], 10),
     ch("c2", "w1", "type-1", "ewaste", "Who Runs the Recycler?", 150, -110,
-      "Three companies share the name Oakhollow. Only one could have shipped the campus e-waste.\n\nSubmit its registration number as ECO{number}.",
+      "Three companies share the name Oakhollow. Only one could have shipped the campus e-waste.\n\nSubmit its registration number as SHARK{number}.",
       [{ text: "A company that no longer exists can't ship anything.", cost: 15 }], 5),
     ch("c3", "w1", "type-4", "plastics", "Smudged Memo", 80, -110,
-      "A memo left in the photocopier reads: IPUZ-VU-ABLZKHF. The sender liked shifting things by seven.\n\nSubmit as ECO{...} in lower case with hyphens.",
+      "A memo left in the photocopier reads: IPUZ-VU-ABLZKHF. The sender liked shifting things by seven.\n\nSubmit as SHARK{...} in lower case with hyphens.",
       [{ text: "Shift each letter back by seven.", cost: 20 }], 8),
     ch("c4", "w1", "type-2", "water", "Night Shift Load", 200, -110,
-      "The pump house log mixes two timestamp formats. Which pump started most often at night, and how many times?\n\nSubmit as ECO{pump-<n>_<count>}."),
+      "The pump house log mixes two timestamp formats. Which pump started most often at night, and how many times?\n\nSubmit as SHARK{pump-<n>_<count>}."),
     ch("c5", "w1", "type-3", "water", "Meter Never Lies", 250, -110,
       "Hauliers bill by the kilolitre. Gauges say what arrived. Find the gap in kilolitres.",
       [{ text: "Duplicate gauge rows count once.", cost: 25 }, { text: "Ignore the haulier in the estates memo.", cost: 40 }], 6),
     ch("c7", null, "type-2", "food", "Takeaway Tally", 120, -40,
-      "The canteens swear they switched to leaf boxes. The waste audit says otherwise. How many kilograms of plastic boxes left campus last month? Submit as ECO{<n>kg}."),
+      "The canteens swear they switched to leaf boxes. The waste audit says otherwise. How many kilograms of plastic boxes left campus last month? Submit as SHARK{<n>kg}."),
     ch("c6", null, "type-1", "ewaste", "Ship Spotting", 300, 25, "A container left the port with campus e-waste inside. Which one?"),
     ch("c8", null, "type-3", "plastics", "Straw Margins", 180, null, "Draft: work out the steel-straw margin."),
   ];
@@ -115,7 +115,7 @@ export async function demoDB(): Promise<DB> {
     }
   }
   const sub = (team: string, member: number, challenge: string, mins: number, correct = true): Submission =>
-    ({ id: `s-${team}-${challenge}-${mins}`, userId: `${team}-u${member}`, teamId: team, challengeId: challenge, value: correct ? "(correct flag)" : "ECO{wrong}", correct, at: iso(mins) });
+    ({ id: `s-${team}-${challenge}-${mins}`, userId: `${team}-u${member}`, teamId: team, challengeId: challenge, value: correct ? "(correct flag)" : "SHARK{wrong}", correct, at: iso(mins) });
   db.submissions = [
     sub("t1", 1, "c1", -100), sub("t1", 2, "c3", -92), sub("t1", 3, "c2", -75), sub("t1", 1, "c4", -20),
     sub("t2", 2, "c1", -98), sub("t2", 1, "c2", -80, false), sub("t2", 1, "c2", -78), sub("t2", 3, "c3", -70), sub("t2", 2, "c5", -12),
@@ -128,7 +128,7 @@ export async function demoDB(): Promise<DB> {
   ];
   db.notifications = [
     { id: "n1", title: "New challenge live", body: "Takeaway Tally (120 points) is now open. Another single challenge drops in about 25 minutes.", level: "info", at: iso(-40) },
-    { id: "n2", title: "Play fair", body: "Flags look like ECO{...}. Every team must be able to explain how it got each flag.", level: "important", at: iso(-108) },
+    { id: "n2", title: "Play fair", body: "Flags look like SHARK{...}. Every team must be able to explain how it got each flag.", level: "important", at: iso(-108) },
   ];
   return db;
 }

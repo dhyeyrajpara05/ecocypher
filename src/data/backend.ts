@@ -408,6 +408,14 @@ export class LocalBackend implements Backend {
     }
     if (!value.trim()) return { ok: false, correct: false, message: "Type a flag first." };
     if (attemptsLeft(d, u.teamId, c) <= 0) return { ok: false, correct: false, message: "Your team has used all its attempts on this challenge. Ask an organiser if you think that's unfair." };
+    const lastSubAt = d.submissions
+      .filter((s) => s.teamId === u.teamId && s.challengeId === c.id)
+      .reduce((max, s) => Math.max(max, Date.parse(s.at)), 0);
+    const waitMs = lastSubAt ? lastSubAt + 10_000 - Date.now() : 0;
+    if (waitMs > 0) {
+      const secs = Math.ceil(waitMs / 1000);
+      return { ok: false, correct: false, message: `Slow down! Wait ${secs} second${secs === 1 ? "" : "s"} before submitting again.` };
+    }
     const since = Date.now() - 60_000;
     if (d.submissions.filter((s) => s.teamId === u.teamId && s.challengeId === c.id && Date.parse(s.at) > since).length >= d.settings.submissionsPerMinute) {
       return { ok: false, correct: false, message: "Too many attempts. Wait a minute and try again." };

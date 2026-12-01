@@ -196,7 +196,7 @@ async function demoDB() {
       "The Receipt Trail",
       100,
       -110,
-      "Procurement says campus went plastic-free in January. The canteen receipts say otherwise.\n\nHow many plastic straws were bought in March? Submit as ECO{straw-<number>}.",
+      "Procurement says campus went plastic-free in January. The canteen receipts say otherwise.\n\nHow many plastic straws were bought in March? Submit as SHARK{straw-<number>}.",
       [{ text: "Look at the unit, not just the quantity.", cost: 10 }, { text: "A box holds 40 straws.", cost: 30 }],
       10
     ),
@@ -208,7 +208,7 @@ async function demoDB() {
       "Who Runs the Recycler?",
       150,
       -110,
-      "Three companies share the name Oakhollow. Only one could have shipped the campus e-waste.\n\nSubmit its registration number as ECO{number}.",
+      "Three companies share the name Oakhollow. Only one could have shipped the campus e-waste.\n\nSubmit its registration number as SHARK{number}.",
       [{ text: "A company that no longer exists can't ship anything.", cost: 15 }],
       5
     ),
@@ -220,7 +220,7 @@ async function demoDB() {
       "Smudged Memo",
       80,
       -110,
-      "A memo left in the photocopier reads: IPUZ-VU-ABLZKHF. The sender liked shifting things by seven.\n\nSubmit as ECO{...} in lower case with hyphens.",
+      "A memo left in the photocopier reads: IPUZ-VU-ABLZKHF. The sender liked shifting things by seven.\n\nSubmit as SHARK{...} in lower case with hyphens.",
       [{ text: "Shift each letter back by seven.", cost: 20 }],
       8
     ),
@@ -232,7 +232,7 @@ async function demoDB() {
       "Night Shift Load",
       200,
       -110,
-      "The pump house log mixes two timestamp formats. Which pump started most often at night, and how many times?\n\nSubmit as ECO{pump-<n>_<count>}."
+      "The pump house log mixes two timestamp formats. Which pump started most often at night, and how many times?\n\nSubmit as SHARK{pump-<n>_<count>}."
     ),
     ch(
       "c5",
@@ -254,7 +254,7 @@ async function demoDB() {
       "Takeaway Tally",
       120,
       -40,
-      "The canteens swear they switched to leaf boxes. The waste audit says otherwise. How many kilograms of plastic boxes left campus last month? Submit as ECO{<n>kg}."
+      "The canteens swear they switched to leaf boxes. The waste audit says otherwise. How many kilograms of plastic boxes left campus last month? Submit as SHARK{<n>kg}."
     ),
     ch("c6", null, "type-1", "ewaste", "Ship Spotting", 300, 25, "A container left the port with campus e-waste inside. Which one?"),
     ch("c8", null, "type-3", "plastics", "Straw Margins", 180, null, "Draft: work out the steel-straw margin.")
@@ -284,7 +284,7 @@ async function demoDB() {
       });
     }
   }
-  const sub = (team, member, challenge, mins, correct = true) => ({ id: `s-${team}-${challenge}-${mins}`, userId: `${team}-u${member}`, teamId: team, challengeId: challenge, value: correct ? "(correct flag)" : "ECO{wrong}", correct, at: iso(mins) });
+  const sub = (team, member, challenge, mins, correct = true) => ({ id: `s-${team}-${challenge}-${mins}`, userId: `${team}-u${member}`, teamId: team, challengeId: challenge, value: correct ? "(correct flag)" : "SHARK{wrong}", correct, at: iso(mins) });
   db.submissions = [
     sub("t1", 1, "c1", -100),
     sub("t1", 2, "c3", -92),
@@ -309,7 +309,7 @@ async function demoDB() {
   ];
   db.notifications = [
     { id: "n1", title: "New challenge live", body: "Takeaway Tally (120 points) is now open. Another single challenge drops in about 25 minutes.", level: "info", at: iso(-40) },
-    { id: "n2", title: "Play fair", body: "Flags look like ECO{...}. Every team must be able to explain how it got each flag.", level: "important", at: iso(-108) }
+    { id: "n2", title: "Play fair", body: "Flags look like SHARK{...}. Every team must be able to explain how it got each flag.", level: "important", at: iso(-108) }
   ];
   return db;
 }
@@ -843,6 +843,12 @@ var LocalBackend = class {
     }
     if (!value.trim()) return { ok: false, correct: false, message: "Type a flag first." };
     if (attemptsLeft(d, u.teamId, c) <= 0) return { ok: false, correct: false, message: "Your team has used all its attempts on this challenge. Ask an organiser if you think that's unfair." };
+    const lastSubAt = d.submissions.filter((s) => s.teamId === u.teamId && s.challengeId === c.id).reduce((max, s) => Math.max(max, Date.parse(s.at)), 0);
+    const waitMs = lastSubAt ? lastSubAt + 1e4 - Date.now() : 0;
+    if (waitMs > 0) {
+      const secs = Math.ceil(waitMs / 1e3);
+      return { ok: false, correct: false, message: `Slow down! Wait ${secs} second${secs === 1 ? "" : "s"} before submitting again.` };
+    }
     const since = Date.now() - 6e4;
     if (d.submissions.filter((s) => s.teamId === u.teamId && s.challengeId === c.id && Date.parse(s.at) > since).length >= d.settings.submissionsPerMinute) {
       return { ok: false, correct: false, message: "Too many attempts. Wait a minute and try again." };
@@ -1508,12 +1514,9 @@ var METHODS = /* @__PURE__ */ new Set([
 var ADMIN_ONLY = /* @__PURE__ */ new Set(["loadDemo"]);
 var TURNSTILE_METHODS = /* @__PURE__ */ new Set(["login", "loginMember", "submitFlag"]);
 var TOKEN_HOURS = 8;
-var LOCK_MS = 5 * 6e4;
-var ACCOUNT_MAX_MISSES = 5;
 var IP_WINDOW_MS = 6e4;
 var IP_LIMITS = { login: 120, loginMember: 120, submitFlag: 180, changePassword: 30 };
 var MUST_CHANGE_ALLOWED = /* @__PURE__ */ new Set(["changePassword", "login", "loginMember", "logout"]);
-var lockKey = (s) => `lock:${s.toLowerCase().replace(/[^a-z0-9._@-]/g, "_").slice(0, 80)}`;
 var rateKey = (method, ip) => `rl:${method}:${ip.toLowerCase().replace(/[^a-z0-9.:_-]/g, "_").slice(0, 64)}`;
 var turnstileSiteKey = (env) => (env.TURNSTILE_SECRET_KEY ? env.TURNSTILE_SITE_KEY || env.VITE_TURNSTILE_SITE_KEY : void 0) || void 0;
 async function hitRateLimit(kv2, method, ip) {
@@ -1560,24 +1563,6 @@ async function verifyTurnstileToken(env, token, clientIp) {
     return { status: 503, body: { error: "Verification service is temporarily unreachable. Try again." } };
   }
 }
-async function lockedMinutes(kv2, key) {
-  const raw = await kv2.getBlob(key);
-  if (!raw) return 0;
-  const { until = 0 } = JSON.parse(raw);
-  return until > Date.now() ? Math.ceil((until - Date.now()) / 6e4) : 0;
-}
-async function recordMiss(kv2, key, max) {
-  const raw = await kv2.getBlob(key);
-  let { n = 0, until = 0 } = raw ? JSON.parse(raw) : {};
-  if (until && until <= Date.now()) {
-    n = 0;
-    until = 0;
-  }
-  n += 1;
-  if (n >= max) until = Date.now() + LOCK_MS;
-  await kv2.putBlob(key, JSON.stringify({ n, until }));
-}
-var lockedReply = (mins) => ({ status: 429, body: { error: `Too many wrong passwords. Try again in ${mins} minute${mins === 1 ? "" : "s"}.` } });
 var MemStorage = class {
   m = /* @__PURE__ */ new Map();
   get length() {
@@ -1718,17 +1703,6 @@ async function rpc(kv2, env, token, method, args, ctx = {}) {
   if (!METHODS.has(method) || !Array.isArray(args)) return { status: 400, body: { error: "Unknown action." } };
   const rateBlocked = await hitRateLimit(kv2, method, ctx.clientIp);
   if (rateBlocked) return rateBlocked;
-  if (method === "login" || method === "loginMember") {
-    const key = lockKey(method === "login" ? `login:${String(args[0] ?? "").trim()}` : `member:${String(args[1] ?? "")}`);
-    const mins = await lockedMinutes(kv2, key);
-    if (mins > 0) return lockedReply(mins);
-    const tsErr = await verifyTurnstileToken(env, ctx.turnstileToken, ctx.clientIp);
-    if (tsErr) return tsErr;
-    const r = await rpcCore(kv2, env, token, method, args);
-    if (r.status === 400) await recordMiss(kv2, key, ACCOUNT_MAX_MISSES);
-    else if (r.status === 200) await kv2.delBlob(key);
-    return r;
-  }
   if (TURNSTILE_METHODS.has(method)) {
     const tsErr = await verifyTurnstileToken(env, ctx.turnstileToken, ctx.clientIp);
     if (tsErr) return tsErr;

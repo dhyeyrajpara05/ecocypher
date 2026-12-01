@@ -36,13 +36,10 @@ const METHODS = new Set([
 const ADMIN_ONLY = new Set(["loadDemo"]);
 const TURNSTILE_METHODS = new Set(["login", "loginMember", "submitFlag"]);
 const TOKEN_HOURS = 8;
-/** Wrong-password limits and per-IP burst limits. Counters live apart from the main DB so guesses never rewrite event data. */
-const LOCK_MS = 5 * 60_000;
-const ACCOUNT_MAX_MISSES = 5;
+/** Per-IP burst limits. Counters live apart from the main DB so guesses never rewrite event data. */
 const IP_WINDOW_MS = 60_000;
 const IP_LIMITS: Record<string, number> = { login: 120, loginMember: 120, submitFlag: 180, changePassword: 30 };
 const MUST_CHANGE_ALLOWED = new Set(["changePassword", "login", "loginMember", "logout"]);
-const lockKey = (s: string) => `lock:${s.toLowerCase().replace(/[^a-z0-9._@-]/g, "_").slice(0, 80)}`;
 const rateKey = (method: string, ip: string) => `rl:${method}:${ip.toLowerCase().replace(/[^a-z0-9.:_-]/g, "_").slice(0, 64)}`;
 const turnstileSiteKey = (env: Env) =>
   (env.TURNSTILE_SECRET_KEY ? (env.TURNSTILE_SITE_KEY || env.VITE_TURNSTILE_SITE_KEY) : undefined) || undefined;
@@ -92,23 +89,6 @@ async function verifyTurnstileToken(env: Env, token: string | null | undefined, 
     return { status: 503, body: { error: "Verification service is temporarily unreachable. Try again." } };
   }
 }
-
-/** Minutes left on a lock (0 = not locked). */
-async function lockedMinutes(kv: KV, key: string): Promise<number> {
-  const raw = await kv.getBlob(key);
-  if (!raw) return 0;
-  const { until = 0 } = JSON.parse(raw) as { n: number; until?: number };
-  return until > Date.now() ? Math.ceil((until - Date.now()) / 60_000) : 0;
-}
-async function recordMiss(kv: KV, key: string, max: number) {
-  const raw = await kv.getBlob(key);
-  let { n = 0, until = 0 } = raw ? (JSON.parse(raw) as { n: number; until?: number }) : {};
-  if (until && until <= Date.now()) { n = 0; until = 0; } // an old lock has expired: start counting again
-  n += 1;
-  if (n >= max) until = Date.now() + LOCK_MS;
-  await kv.putBlob(key, JSON.stringify({ n, until }));
-}
-const lockedReply = (mins: number): Reply => ({ status: 429, body: { error: `Too many wrong passwords. Try again in ${mins} minute${mins === 1 ? "" : "s"}.` } });
 
 class MemStorage implements Storage {
   m = new Map<string, string>();
@@ -249,18 +229,6 @@ export async function rpc(kv: KV, env: Env, token: string | null, method: string
   if (!METHODS.has(method) || !Array.isArray(args)) return { status: 400, body: { error: "Unknown action." } };
   const rateBlocked = await hitRateLimit(kv, method, ctx.clientIp);
   if (rateBlocked) return rateBlocked;
-  // Logins: lock an account for a few minutes after repeated wrong passwords.
-  if (method === "login" || method === "loginMember") {
-    const key = lockKey(method === "login" ? `login:${String(args[0] ?? "").trim()}` : `member:${String(args[1] ?? "")}`);
-    const mins = await lockedMinutes(kv, key);
-    if (mins > 0) return lockedReply(mins);
-    const tsErr = await verifyTurnstileToken(env, ctx.turnstileToken, ctx.clientIp);
-    if (tsErr) return tsErr;
-    const r = await rpcCore(kv, env, token, method, args);
-    if (r.status === 400) await recordMiss(kv, key, ACCOUNT_MAX_MISSES);
-    else if (r.status === 200) await kv.delBlob(key);
-    return r;
-  }
   if (TURNSTILE_METHODS.has(method)) {
     const tsErr = await verifyTurnstileToken(env, ctx.turnstileToken, ctx.clientIp);
     if (tsErr) return tsErr;

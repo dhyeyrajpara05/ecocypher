@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalBackend, migrate, parseCSV, type ChallengeInput } from "./backend";
 import { DEMO_ADMIN, DEMO_PLAYER_PASSWORD } from "./seed";
 import { attemptsLeft, eventStatus, releaseStatus, scoreboard, visibleChallenges } from "./scoring";
@@ -19,7 +19,8 @@ const input = (title: string, flag: string, points = 100): ChallengeInput =>
   ({ typeId: "type-1", theme: "water", title, description: "d", points, flag, caseSensitive: false, files: [], hints: [], maxAttempts: 0, hidden: false });
 
 let be: LocalBackend;
-beforeEach(async () => { be = new LocalBackend(new MemStorage()); await be.ready(); });
+beforeEach(async () => { vi.useFakeTimers(); vi.setSystemTime(new Date("2026-12-02T05:00:00Z")); be = new LocalBackend(new MemStorage()); await be.ready(); });
+afterEach(() => { vi.useRealTimers(); });
 
 async function asAdmin() { await be.login(DEMO_ADMIN.username, DEMO_ADMIN.password); }
 
@@ -70,6 +71,7 @@ describe("flags", () => {
     be.logout();
     await be.loginMember("t4", "t4-u1", DEMO_PLAYER_PASSWORD);
     expect((await be.submitFlag(id, "ECO{1}")).correct).toBe(false);
+    vi.advanceTimersByTime(11_000);
     expect(await be.submitFlag(id, "  eco{super-secret} ")).toMatchObject({ correct: true, points: 150 });
     expect((await be.submitFlag(id, "ECO{super-secret}")).alreadySolved).toBe(true);
     expect(JSON.stringify(be.db()).toLowerCase()).not.toContain("super-secret");
@@ -81,10 +83,14 @@ describe("flags", () => {
     await be.loginMember("t4", "t4-u1", DEMO_PLAYER_PASSWORD);
     expect((await be.submitFlag("c7", "ECO{x}")).message).toMatch(/Time's up/);
   });
-  it("rate-limits rapid guessing", async () => {
+  it("enforces a 10-second cooldown between flag submissions to prevent spam", async () => {
     await be.loginMember("t4", "t4-u2", DEMO_PLAYER_PASSWORD);
-    for (let i = 0; i < 10; i++) await be.submitFlag("c7", `ECO{${i}}`);
-    expect((await be.submitFlag("c7", "ECO{x}")).message).toMatch(/Too many/);
+    expect((await be.submitFlag("c7", "SHARK{0}")).ok).toBe(true);
+    const immediate = await be.submitFlag("c7", "SHARK{1}");
+    expect(immediate.ok).toBe(false);
+    expect(immediate.message).toMatch(/Wait \d+ seconds? before submitting again/);
+    vi.advanceTimersByTime(11_000);
+    expect((await be.submitFlag("c7", "SHARK{2}")).ok).toBe(true);
   }, 30_000);
   it("players cannot use admin actions", async () => {
     await be.loginMember("t1", "t1-u1", DEMO_PLAYER_PASSWORD);
@@ -106,8 +112,10 @@ describe("attempts and hints", () => {
     const id = await limited(2);
     await be.loginMember("t4", "t4-u1", DEMO_PLAYER_PASSWORD);
     await be.submitFlag(id, "ECO{a}");
+    vi.advanceTimersByTime(11_000);
     be.logout(); await be.loginMember("t4", "t4-u2", DEMO_PLAYER_PASSWORD);
     await be.submitFlag(id, "ECO{b}");
+    vi.advanceTimersByTime(11_000);
     const r = await be.submitFlag(id, "ECO{right}");
     expect(r.correct).toBe(false);
     expect(r.message).toMatch(/used all its attempts/);
@@ -120,6 +128,7 @@ describe("attempts and hints", () => {
     await be.submitFlag(id, "ECO{a}");
     expect(attemptsLeft(be.db(), "t4", be.db().challenges.find((c) => c.id === id)!)).toBe(0);
     be.logout(); await asAdmin(); await be.addAttempts(id, 3); be.logout();
+    vi.advanceTimersByTime(11_000);
     await be.loginMember("t4", "t4-u1", DEMO_PLAYER_PASSWORD);
     expect((await be.submitFlag(id, "ECO{right}")).correct).toBe(true);
   }, 30_000);

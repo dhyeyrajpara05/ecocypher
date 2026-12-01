@@ -173,19 +173,9 @@ describe("database settings", () => {
 });
 
 describe("login and testing-password limits", () => {
-  it("locks an account for a few minutes after 5 wrong passwords, even for the right one", async () => {
+  it("does not lock an account after 5 wrong passwords", async () => {
     for (let i = 0; i < 5; i++) expect((await call(null, "login", DEMO_ADMIN.username, "wrong-guess")).status).toBe(400);
-    const locked = await call(null, "login", DEMO_ADMIN.username, DEMO_ADMIN.password);
-    expect(locked.status).toBe(429);
-    expect(locked.body.error).toMatch(/Too many wrong passwords/);
-    // other accounts are not affected
-    expect((await call(null, "loginMember", "t4", "t4-u1", DEMO_PLAYER_PASSWORD)).status).toBe(200);
-  }, 60_000);
-
-  it("a correct login resets the miss count", async () => {
-    for (let i = 0; i < 4; i++) await call(null, "login", DEMO_ADMIN.username, "wrong-guess");
     expect((await call(null, "login", DEMO_ADMIN.username, DEMO_ADMIN.password)).status).toBe(200);
-    for (let i = 0; i < 4; i++) expect((await call(null, "login", DEMO_ADMIN.username, "wrong-guess")).status).toBe(400);
   }, 60_000);
 
   it("refuses everything but a password change while the password is temporary", async () => {

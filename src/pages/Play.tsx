@@ -116,9 +116,17 @@ function ChallengeModal({ c, now, onClose }: { c: Challenge | null; now: Date; o
   const spm = db.settings.submissionsPerMinute;
   const recentSubs = c ? db.submissions.filter((s) => s.teamId === user.teamId && s.challengeId === c.id && Date.parse(s.at) > now.getTime() - 60_000) : [];
   const rateLimited = recentSubs.length >= spm;
-  const cooldownSecs = rateLimited
+  const spmWaitSecs = rateLimited
     ? Math.max(1, Math.ceil((Math.min(...recentSubs.map((s) => Date.parse(s.at))) + 60_000 - now.getTime()) / 1000))
     : 0;
+  const lastSubAt = c
+    ? db.submissions
+        .filter((s) => s.teamId === user.teamId && s.challengeId === c.id)
+        .reduce((max, s) => Math.max(max, Date.parse(s.at)), 0)
+    : 0;
+  const spamWaitSecs = lastSubAt ? Math.max(0, Math.ceil((lastSubAt + 10_000 - now.getTime()) / 1000)) : 0;
+  const waitSecs = Math.max(spmWaitSecs, spamWaitSecs);
+  const blocked = rateLimited || spamWaitSecs > 0;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -240,14 +248,16 @@ function ChallengeModal({ c, now, onClose }: { c: Challenge | null; now: Date; o
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <label htmlFor="flag" className="sr-only">Flag</label>
                   <input id="flag" className="field font-mono" placeholder="SHARK{...}" value={flag} onChange={(e) => setFlag(e.target.value)} autoComplete="off" spellCheck={false} />
-                  <button className="btn btn-kelp shrink-0" disabled={busy || !flag.trim() || rateLimited || (!!siteKey && !turnstileToken)}>
-                    {busy ? "Checking…" : rateLimited ? `Wait ${cooldownSecs}s` : siteKey && !turnstileToken ? "Verifying…" : "Submit flag"}
+                  <button className="btn btn-kelp shrink-0" disabled={busy || !flag.trim() || blocked || (!!siteKey && !turnstileToken)}>
+                    {busy ? "Checking…" : blocked ? `Wait ${waitSecs}s` : siteKey && !turnstileToken ? "Verifying…" : "Submit flag"}
                   </button>
                 </div>
                 {siteKey && <TurnstileWidget key={c.id} siteKey={siteKey} action="submit_flag" resetKey={turnstileReset} onToken={setTurnstileToken} />}
-                {rateLimited && (
+                {blocked && (
                   <p role="status" className="text-[13px] font-medium text-coral">
-                    Rate limit reached ({spm}/min per challenge) — try again in {cooldownSecs}s.
+                    {rateLimited
+                      ? `Rate limit reached (${spm}/min per challenge) — try again in ${waitSecs}s.`
+                      : `Cooldown active — wait ${waitSecs}s before submitting again.`}
                   </p>
                 )}
               </form>
