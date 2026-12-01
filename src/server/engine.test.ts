@@ -200,3 +200,65 @@ describe("login and testing-password limits", () => {
     for (const m of ["setTesterPassword", "testerChallenges", "testerCheckFlag"]) expect((await call(a, m, "a-long-testing-password")).status).toBe(400);
   }, 60_000);
 });
+
+describe("turnstile and rate limiting", () => {
+  it("exposes turnstileSiteKey only when Turnstile is configured", async () => {
+    expect((await state(null)).body).not.toHaveProperty("turnstileSiteKey");
+    const tsEnv: Env = { ...env, TURNSTILE_SITE_KEY: "1x00000000000000000000AA", TURNSTILE_SECRET_KEY: "secret-key" };
+    expect((await getState(kv, tsEnv, null, 0, 0) as { body: Body & { turnstileSiteKey?: string } }).body.turnstileSiteKey).toBe("1x00000000000000000000AA");
+  });
+
+  it("requires a valid Turnstile token on login, loginMember, and submitFlag when enabled", async () => {
+    const tsEnv: Env = {
+      ...env,
+      TURNSTILE_SITE_KEY: "site-key",
+      TURNSTILE_SECRET_KEY: "secret-key",
+      verifyTurnstile: async (tok) => tok === "good-token",
+    };
+    // Missing or bad token is rejected before touching account lockouts
+    expect((await rpc(kv, tsEnv, null, "loginMember", ["t4", "t4-u1", DEMO_PLAYER_PASSWORD])).status).toBe(400);
+    expect((await rpc(kv, tsEnv, null, "loginMember", ["t4", "t4-u1", DEMO_PLAYER_PASSWORD], { turnstileToken: "bad-token" })).status).toBe(400);
+    const login = await rpc(kv, tsEnv, null, "loginMember", ["t4", "t4-u1", DEMO_PLAYER_PASSWORD], { turnstileToken: "good-token" }) as { status: number; body: Body };
+    expect(login.status).toBe(200);
+    const tok = login.body.token!;
+    // submitFlag also requires Turnstile
+    expect((await rpc(kv, tsEnv, tok, "submitFlag", ["c7", "ECO{wrong}"])).status).toBe(400);
+    expect((await rpc(kv, tsEnv, tok, "submitFlag", ["c7", "ECO{wrong}"], { turnstileToken: "good-token" })).status).toBe(200);
+    // Repeated bad Turnstile checks did not lock the account
+    expect((await rpc(kv, tsEnv, null, "login", [DEMO_ADMIN.username, DEMO_ADMIN.password], { turnstileToken: "good-token" })).status).toBe(200);
+  }, 60_000);
+
+  it("rate-limits excessive requests per client IP while isolating other IPs", async () => {
+    const { handle } = await import("./http");
+    for (let i = 0; i < 30; i++) {
+      const r = await handle(kv, env, {
+        method: "POST",
+        path: "/api/rpc",
+        query: new URLSearchParams(),
+        auth: null,
+        body: JSON.stringify({ method: "changePassword", args: ["a", "b"] }),
+        clientIp: "203.0.113.10",
+      });
+      expect(r.status).toBe(400); // not logged in, but allowed through rate limit
+    }
+    const blocked = await handle(kv, env, {
+      method: "POST",
+      path: "/api/rpc",
+      query: new URLSearchParams(),
+      auth: null,
+      body: JSON.stringify({ method: "changePassword", args: ["a", "b"] }),
+      clientIp: "203.0.113.10",
+    });
+    expect(blocked.status).toBe(429);
+    expect((blocked.body as { error: string }).error).toMatch(/Too many requests/);
+    const otherIp = await handle(kv, env, {
+      method: "POST",
+      path: "/api/rpc",
+      query: new URLSearchParams(),
+      auth: null,
+      body: JSON.stringify({ method: "changePassword", args: ["a", "b"] }),
+      clientIp: "203.0.113.11",
+    });
+    expect(otherIp.status).toBe(400);
+  }, 30_000);
+});

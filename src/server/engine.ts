@@ -10,7 +10,17 @@ import type { DB, User } from "../data/types";
 import { publicView, viewChangeTimes } from "../data/view";
 import type { KV } from "./kv";
 
-export interface Env { SESSION_SECRET?: string; ADMIN_PASSWORD?: string; SEED?: string }
+export interface Env {
+  SESSION_SECRET?: string;
+  ADMIN_PASSWORD?: string;
+  SEED?: string;
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  VITE_TURNSTILE_SITE_KEY?: string;
+  /** Optional verifier override for tests. */
+  verifyTurnstile?: (token: string, ip?: string | null) => Promise<boolean>;
+}
+export interface RpcContext { turnstileToken?: string | null; clientIp?: string | null }
 export interface Reply { status: number; body?: unknown; raw?: { mime: string; bytes: Uint8Array; download?: string } }
 
 /** Everything the browser may call. Anything else is refused. */
@@ -24,12 +34,64 @@ const METHODS = new Set([
   "bulkChallenges", "uploadFile", "updateFinals", "publishFinals", "setGoldenAssignment",
 ]);
 const ADMIN_ONLY = new Set(["loadDemo"]);
+const TURNSTILE_METHODS = new Set(["login", "loginMember", "submitFlag"]);
 const TOKEN_HOURS = 8;
-/** Wrong-password limits. Counters live in their own database entries so a guess never rewrites the event data. */
+/** Wrong-password limits and per-IP burst limits. Counters live apart from the main DB so guesses never rewrite event data. */
 const LOCK_MS = 5 * 60_000;
 const ACCOUNT_MAX_MISSES = 5;
+const IP_WINDOW_MS = 60_000;
+const IP_LIMITS: Record<string, number> = { login: 120, loginMember: 120, submitFlag: 180, changePassword: 30 };
 const MUST_CHANGE_ALLOWED = new Set(["changePassword", "login", "loginMember"]);
 const lockKey = (s: string) => `lock:${s.toLowerCase().replace(/[^a-z0-9._@-]/g, "_").slice(0, 80)}`;
+const rateKey = (method: string, ip: string) => `rl:${method}:${ip.toLowerCase().replace(/[^a-z0-9.:_-]/g, "_").slice(0, 64)}`;
+const turnstileSiteKey = (env: Env) =>
+  (env.TURNSTILE_SECRET_KEY ? (env.TURNSTILE_SITE_KEY || env.VITE_TURNSTILE_SITE_KEY) : undefined) || undefined;
+
+async function hitRateLimit(kv: KV, method: string, ip: string | null | undefined): Promise<Reply | null> {
+  const limit = ip ? IP_LIMITS[method] : undefined;
+  if (!limit || !ip) return null;
+  const key = rateKey(method, ip);
+  const now = Date.now();
+  const raw = await kv.getBlob(key);
+  const parsed = raw ? (JSON.parse(raw) as { n?: number; resetAt?: number }) : {};
+  const n = parsed.n ?? 0;
+  const resetAt = parsed.resetAt ?? 0;
+  if (!resetAt || resetAt <= now) {
+    await kv.putBlob(key, JSON.stringify({ n: 1, resetAt: now + IP_WINDOW_MS }));
+    return null;
+  }
+  if (n >= limit) {
+    const secs = Math.max(1, Math.ceil((resetAt - now) / 1000));
+    return { status: 429, body: { error: `Too many requests from this network. Try again in ${secs} second${secs === 1 ? "" : "s"}.` } };
+  }
+  await kv.putBlob(key, JSON.stringify({ n: n + 1, resetAt }));
+  return null;
+}
+
+async function verifyTurnstileToken(env: Env, token: string | null | undefined, clientIp: string | null | undefined): Promise<Reply | null> {
+  if (!env.TURNSTILE_SECRET_KEY) return null;
+  const clean = token?.trim();
+  if (!clean) return { status: 400, body: { error: "Complete the verification check and try again." } };
+  if (env.verifyTurnstile) {
+    const ok = await env.verifyTurnstile(clean, clientIp);
+    return ok ? null : { status: 400, body: { error: "Verification check failed. Please try again." } };
+  }
+  try {
+    const form = new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: clean });
+    if (clientIp) form.set("remoteip", clientIp);
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!res.ok) return { status: 503, body: { error: "Verification service is temporarily unavailable. Try again." } };
+    const data = (await res.json()) as { success?: boolean };
+    return data.success ? null : { status: 400, body: { error: "Verification check failed. Please try again." } };
+  } catch {
+    return { status: 503, body: { error: "Verification service is temporarily unreachable. Try again." } };
+  }
+}
 
 /** Minutes left on a lock (0 = not locked). */
 async function lockedMinutes(kv: KV, key: string): Promise<number> {
@@ -130,7 +192,14 @@ export async function getState(kv: KV, env: Env, token: string | null, clientV: 
   }
   const { db, v } = await load(kv, env);
   const me = await verify(env, db, token);
-  return { status: 200, body: { v, now: Date.now(), me: me?.id ?? null, view: publicView(db, me), tokenValid: !token || !!me } };
+  const siteKey = turnstileSiteKey(env);
+  return {
+    status: 200,
+    body: {
+      v, now: Date.now(), me: me?.id ?? null, view: publicView(db, me), tokenValid: !token || !!me,
+      ...(siteKey ? { turnstileSiteKey: siteKey } : {}),
+    },
+  };
 }
 
 /** GET /api/sound?id=… — an uploaded sound's audio. Sounds aren't secret; they're cached for a year. */
@@ -170,17 +239,25 @@ export async function getFile(kv: KV, env: Env, token: string | null, id: string
 }
 
 /** POST /api/rpc { method, args }. Runs one action as the logged-in person. */
-export async function rpc(kv: KV, env: Env, token: string | null, method: string, args: unknown[]): Promise<Reply> {
+export async function rpc(kv: KV, env: Env, token: string | null, method: string, args: unknown[], ctx: RpcContext = {}): Promise<Reply> {
   if (!METHODS.has(method) || !Array.isArray(args)) return { status: 400, body: { error: "Unknown action." } };
+  const rateBlocked = await hitRateLimit(kv, method, ctx.clientIp);
+  if (rateBlocked) return rateBlocked;
   // Logins: lock an account for a few minutes after repeated wrong passwords.
   if (method === "login" || method === "loginMember") {
     const key = lockKey(method === "login" ? `login:${String(args[0] ?? "").trim()}` : `member:${String(args[1] ?? "")}`);
     const mins = await lockedMinutes(kv, key);
     if (mins > 0) return lockedReply(mins);
+    const tsErr = await verifyTurnstileToken(env, ctx.turnstileToken, ctx.clientIp);
+    if (tsErr) return tsErr;
     const r = await rpcCore(kv, env, token, method, args);
     if (r.status === 400) await recordMiss(kv, key, ACCOUNT_MAX_MISSES);
     else if (r.status === 200) await kv.delBlob(key);
     return r;
+  }
+  if (TURNSTILE_METHODS.has(method)) {
+    const tsErr = await verifyTurnstileToken(env, ctx.turnstileToken, ctx.clientIp);
+    if (tsErr) return tsErr;
   }
   // Sounds: the audio goes into its own database entry; only its details go into the main data.
   if (method === "uploadSound" || method === "deleteSound") {
@@ -248,9 +325,11 @@ async function rpcCore(kv: KV, env: Env, token: string | null, method: string, a
     const sid = mem.getItem(SESSION);
     const who = next.users.find((u) => u.id === sid) ?? null;
     const newToken = sid !== (me?.id ?? null) || method.startsWith("login") || method === "changePassword" ? (who ? await sign(env, who) : "") : undefined;
+    const siteKey = turnstileSiteKey(env);
     return { status: 200, body: {
       result: method === "exportJSON" ? result : scrub(result),
       v: nv, now: Date.now(), me: who?.id ?? null, view: publicView(next, who), token: newToken,
+      ...(siteKey ? { turnstileSiteKey: siteKey } : {}),
     } };
   }
   return { status: 503, body: { error: "The server is busy. Try again in a moment." } };

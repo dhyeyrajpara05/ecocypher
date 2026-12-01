@@ -1440,11 +1440,60 @@ var METHODS = /* @__PURE__ */ new Set([
   "setGoldenAssignment"
 ]);
 var ADMIN_ONLY = /* @__PURE__ */ new Set(["loadDemo"]);
+var TURNSTILE_METHODS = /* @__PURE__ */ new Set(["login", "loginMember", "submitFlag"]);
 var TOKEN_HOURS = 8;
 var LOCK_MS = 5 * 6e4;
 var ACCOUNT_MAX_MISSES = 5;
+var IP_WINDOW_MS = 6e4;
+var IP_LIMITS = { login: 120, loginMember: 120, submitFlag: 180, changePassword: 30 };
 var MUST_CHANGE_ALLOWED = /* @__PURE__ */ new Set(["changePassword", "login", "loginMember"]);
 var lockKey = (s) => `lock:${s.toLowerCase().replace(/[^a-z0-9._@-]/g, "_").slice(0, 80)}`;
+var rateKey = (method, ip) => `rl:${method}:${ip.toLowerCase().replace(/[^a-z0-9.:_-]/g, "_").slice(0, 64)}`;
+var turnstileSiteKey = (env) => (env.TURNSTILE_SECRET_KEY ? env.TURNSTILE_SITE_KEY || env.VITE_TURNSTILE_SITE_KEY : void 0) || void 0;
+async function hitRateLimit(kv2, method, ip) {
+  const limit = ip ? IP_LIMITS[method] : void 0;
+  if (!limit || !ip) return null;
+  const key = rateKey(method, ip);
+  const now = Date.now();
+  const raw = await kv2.getBlob(key);
+  const parsed = raw ? JSON.parse(raw) : {};
+  const n = parsed.n ?? 0;
+  const resetAt = parsed.resetAt ?? 0;
+  if (!resetAt || resetAt <= now) {
+    await kv2.putBlob(key, JSON.stringify({ n: 1, resetAt: now + IP_WINDOW_MS }));
+    return null;
+  }
+  if (n >= limit) {
+    const secs = Math.max(1, Math.ceil((resetAt - now) / 1e3));
+    return { status: 429, body: { error: `Too many requests from this network. Try again in ${secs} second${secs === 1 ? "" : "s"}.` } };
+  }
+  await kv2.putBlob(key, JSON.stringify({ n: n + 1, resetAt }));
+  return null;
+}
+async function verifyTurnstileToken(env, token, clientIp) {
+  if (!env.TURNSTILE_SECRET_KEY) return null;
+  const clean = token?.trim();
+  if (!clean) return { status: 400, body: { error: "Complete the verification check and try again." } };
+  if (env.verifyTurnstile) {
+    const ok = await env.verifyTurnstile(clean, clientIp);
+    return ok ? null : { status: 400, body: { error: "Verification check failed. Please try again." } };
+  }
+  try {
+    const form = new URLSearchParams({ secret: env.TURNSTILE_SECRET_KEY, response: clean });
+    if (clientIp) form.set("remoteip", clientIp);
+    const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: form.toString(),
+      signal: AbortSignal.timeout(5e3)
+    });
+    if (!res.ok) return { status: 503, body: { error: "Verification service is temporarily unavailable. Try again." } };
+    const data = await res.json();
+    return data.success ? null : { status: 400, body: { error: "Verification check failed. Please try again." } };
+  } catch {
+    return { status: 503, body: { error: "Verification service is temporarily unreachable. Try again." } };
+  }
+}
 async function lockedMinutes(kv2, key) {
   const raw = await kv2.getBlob(key);
   if (!raw) return 0;
@@ -1550,7 +1599,18 @@ async function getState(kv2, env, token, clientV, since) {
   }
   const { db, v } = await load(kv2, env);
   const me = await verify(env, db, token);
-  return { status: 200, body: { v, now: Date.now(), me: me?.id ?? null, view: publicView(db, me), tokenValid: !token || !!me } };
+  const siteKey = turnstileSiteKey(env);
+  return {
+    status: 200,
+    body: {
+      v,
+      now: Date.now(),
+      me: me?.id ?? null,
+      view: publicView(db, me),
+      tokenValid: !token || !!me,
+      ...siteKey ? { turnstileSiteKey: siteKey } : {}
+    }
+  };
 }
 async function getSound(kv2, id) {
   if (!/^snd-[a-z0-9]+$/i.test(id)) return { status: 404 };
@@ -1582,16 +1642,24 @@ async function getFile(kv2, env, token, id) {
   const f = JSON.parse(raw);
   return { status: 200, raw: { mime: f.mime || "application/octet-stream", bytes: fromB64(f.b64), download: f.name } };
 }
-async function rpc(kv2, env, token, method, args) {
+async function rpc(kv2, env, token, method, args, ctx = {}) {
   if (!METHODS.has(method) || !Array.isArray(args)) return { status: 400, body: { error: "Unknown action." } };
+  const rateBlocked = await hitRateLimit(kv2, method, ctx.clientIp);
+  if (rateBlocked) return rateBlocked;
   if (method === "login" || method === "loginMember") {
     const key = lockKey(method === "login" ? `login:${String(args[0] ?? "").trim()}` : `member:${String(args[1] ?? "")}`);
     const mins = await lockedMinutes(kv2, key);
     if (mins > 0) return lockedReply(mins);
+    const tsErr = await verifyTurnstileToken(env, ctx.turnstileToken, ctx.clientIp);
+    if (tsErr) return tsErr;
     const r = await rpcCore(kv2, env, token, method, args);
     if (r.status === 400) await recordMiss(kv2, key, ACCOUNT_MAX_MISSES);
     else if (r.status === 200) await kv2.delBlob(key);
     return r;
+  }
+  if (TURNSTILE_METHODS.has(method)) {
+    const tsErr = await verifyTurnstileToken(env, ctx.turnstileToken, ctx.clientIp);
+    if (tsErr) return tsErr;
   }
   if (method === "uploadSound" || method === "deleteSound") {
     const { db } = await load(kv2, env);
@@ -1662,19 +1730,33 @@ async function rpcCore(kv2, env, token, method, args) {
     const sid = mem.getItem(SESSION);
     const who = next.users.find((u) => u.id === sid) ?? null;
     const newToken = sid !== (me?.id ?? null) || method.startsWith("login") || method === "changePassword" ? who ? await sign(env, who) : "" : void 0;
+    const siteKey = turnstileSiteKey(env);
     return { status: 200, body: {
       result: method === "exportJSON" ? result : scrub(result),
       v: nv,
       now: Date.now(),
       me: who?.id ?? null,
       view: publicView(next, who),
-      token: newToken
+      token: newToken,
+      ...siteKey ? { turnstileSiteKey: siteKey } : {}
     } };
   }
   return { status: 503, body: { error: "The server is busy. Try again in a moment." } };
 }
 
 // src/server/http.ts
+function headerValue(headers, name) {
+  const v = headers[name];
+  const s = Array.isArray(v) ? v[0] : v;
+  return s?.trim() || null;
+}
+function ipFromHeaders(headers) {
+  const cf = headerValue(headers, "cf-connecting-ip");
+  if (cf) return cf;
+  const fwd = headerValue(headers, "x-forwarded-for");
+  if (fwd) return fwd.split(",")[0].trim() || null;
+  return headerValue(headers, "x-real-ip");
+}
 async function handle(kv2, env, req) {
   const token = req.auth?.startsWith("Bearer ") ? req.auth.slice(7) : null;
   try {
@@ -1690,7 +1772,10 @@ async function handle(kv2, env, req) {
     }
     if (req.path.endsWith("/api/rpc") && req.method === "POST") {
       const b = typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body ?? {};
-      return await rpc(kv2, env, token, String(b.method), b.args ?? []);
+      return await rpc(kv2, env, token, String(b.method), b.args ?? [], {
+        turnstileToken: typeof b.turnstileToken === "string" ? b.turnstileToken : null,
+        clientIp: req.clientIp ?? null
+      });
     }
     return { status: 404, body: { error: "Not found." } };
   } catch (e) {
@@ -1709,7 +1794,8 @@ function nodeHandler(getKV) {
         path: url.pathname,
         query: url.searchParams,
         auth: Array.isArray(auth) ? auth[0] : auth ?? null,
-        body: req.body
+        body: req.body,
+        clientIp: ipFromHeaders(req.headers)
       });
     } catch (e) {
       console.error(e);

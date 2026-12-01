@@ -30,6 +30,8 @@ Project → **Settings → Environment Variables**:
 | `SESSION_SECRET` | a long random string, e.g. the output of `openssl rand -hex 32` |
 | `ADMIN_PASSWORD` | the first admin password (8+ characters). You'll be asked to change it on first login. |
 | `SEED` (optional) | `demo` to start with the demo teams and challenges instead of an empty event |
+| `TURNSTILE_SITE_KEY` (optional) | Cloudflare Turnstile site key (public) to enable bot protection on login and flag submissions |
+| `TURNSTILE_SECRET_KEY` (optional) | Cloudflare Turnstile secret key (required together with `TURNSTILE_SITE_KEY`) |
 
 Then **Deployments → Redeploy**.
 

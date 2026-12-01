@@ -5,7 +5,21 @@ import type { KV } from "./kv";
 declare const process: { env: Record<string, string | undefined> };
 declare const Buffer: { from(b: Uint8Array): unknown };
 
-export interface Req { method: string; path: string; query: URLSearchParams; auth: string | null; body: unknown }
+export interface Req { method: string; path: string; query: URLSearchParams; auth: string | null; body: unknown; clientIp?: string | null }
+
+function headerValue(headers: Record<string, string | string[] | undefined>, name: string): string | null {
+  const v = headers[name];
+  const s = Array.isArray(v) ? v[0] : v;
+  return s?.trim() || null;
+}
+
+function ipFromHeaders(headers: Record<string, string | string[] | undefined>): string | null {
+  const cf = headerValue(headers, "cf-connecting-ip");
+  if (cf) return cf;
+  const fwd = headerValue(headers, "x-forwarded-for");
+  if (fwd) return fwd.split(",")[0].trim() || null;
+  return headerValue(headers, "x-real-ip");
+}
 
 export async function handle(kv: KV, env: Env, req: Req): Promise<Reply> {
   const token = req.auth?.startsWith("Bearer ") ? req.auth.slice(7) : null;
@@ -21,8 +35,11 @@ export async function handle(kv: KV, env: Env, req: Req): Promise<Reply> {
       return await getFile(kv, env, token, req.query.get("id") ?? "");
     }
     if (req.path.endsWith("/api/rpc") && req.method === "POST") {
-      const b = (typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body ?? {}) as { method?: string; args?: unknown[] };
-      return await rpc(kv, env, token, String(b.method), b.args ?? []);
+      const b = (typeof req.body === "string" ? JSON.parse(req.body || "{}") : req.body ?? {}) as { method?: string; args?: unknown[]; turnstileToken?: unknown };
+      return await rpc(kv, env, token, String(b.method), b.args ?? [], {
+        turnstileToken: typeof b.turnstileToken === "string" ? b.turnstileToken : null,
+        clientIp: req.clientIp ?? null,
+      });
     }
     return { status: 404, body: { error: "Not found." } };
   } catch (e) {
@@ -42,6 +59,7 @@ export function nodeHandler(getKV: () => KV) {
     try {
       out = await handle(getKV(), process.env as Env, {
         method: req.method ?? "GET", path: url.pathname, query: url.searchParams, auth: Array.isArray(auth) ? auth[0] : auth ?? null, body: req.body,
+        clientIp: ipFromHeaders(req.headers),
       });
     } catch (e) { console.error(e); out = { status: 500, body: { error: "Server error. Try again in a moment." } }; }
     res.setHeader("X-Content-Type-Options", "nosniff");

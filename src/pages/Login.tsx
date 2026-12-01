@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Footer } from "../components/chrome";
 import { Tank } from "../components/Tank";
+import { TurnstileWidget } from "../components/Turnstile";
 import { Logo } from "../components/ui";
 import { DEMO_ADMIN, DEMO_PLAYER_PASSWORD } from "../data/seed";
 import { useBackend, useDB } from "../data/store";
@@ -20,6 +21,9 @@ export default function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const siteKey = be.turnstileSiteKey?.() ?? null;
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileReset, setTurnstileReset] = useState(0);
   const team = db.teams.find((t) => t.id === teamId);
   const members = db.users.filter((u) => u.teamId === teamId && u.role === "player");
   const member = members.find((m) => m.id === memberId);
@@ -30,12 +34,19 @@ export default function Login() {
   }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (siteKey && !turnstileToken) { setError("Please complete the human verification check."); return; }
     setBusy(true); setError("");
     try {
-      done(mode === "team" ? await be.loginMember(teamId, memberId, password) : await be.login(username, password));
-    } catch (err) { setError((err as Error).message); } finally { setBusy(false); }
+      done(mode === "team" ? await be.loginMember(teamId, memberId, password, turnstileToken ?? undefined) : await be.login(username, password, turnstileToken ?? undefined));
+    } catch (err) {
+      setError((err as Error).message);
+      if (siteKey) { setTurnstileToken(null); setTurnstileReset((n) => n + 1); }
+    } finally { setBusy(false); }
   }
-  const switchMode = (m: "team" | "admin") => { setMode(m); setError(""); setPassword(""); };
+  const switchMode = (m: "team" | "admin") => {
+    setMode(m); setError(""); setPassword("");
+    if (siteKey) { setTurnstileToken(null); setTurnstileReset((n) => n + 1); }
+  };
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -108,9 +119,16 @@ export default function Login() {
                 </div>
               </>
             )}
+            {siteKey && (mode === "admin" || member) && (
+              <div className="mt-5">
+                <TurnstileWidget siteKey={siteKey} action="login" resetKey={turnstileReset} onToken={setTurnstileToken} />
+              </div>
+            )}
             {error && <p role="alert" className="mt-4 rounded-xl bg-coral-100 px-3.5 py-2.5 text-[14px] text-coral">{error}</p>}
             {(mode === "admin" || member) && (
-              <button className="btn btn-kelp mt-6 w-full" disabled={busy}>{busy ? "Checking…" : mode === "team" ? `Log in as ${member!.displayName.split(" ")[0]}` : "Log in"}</button>
+              <button className="btn btn-kelp mt-6 w-full" disabled={busy || (!!siteKey && !turnstileToken)}>
+                {busy ? "Checking…" : siteKey && !turnstileToken ? "Waiting for verification…" : mode === "team" ? `Log in as ${member!.displayName.split(" ")[0]}` : "Log in"}
+              </button>
             )}
           </form>
 

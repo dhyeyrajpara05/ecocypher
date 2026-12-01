@@ -12,7 +12,7 @@ const TOKEN = "ecocypher:token";
 const POLL_MS = 3000;
 const HIDDEN_POLL_MS = 15000;
 
-interface StateBody { v: number; now: number; me: string | null; view: DB; token?: string; tokenValid?: boolean; result?: unknown; error?: string }
+interface StateBody { v: number; now: number; me: string | null; view: DB; token?: string; tokenValid?: boolean; turnstileSiteKey?: string | null; result?: unknown; error?: string }
 
 export class RemoteBackend implements Backend {
   private state!: DB;
@@ -20,6 +20,7 @@ export class RemoteBackend implements Backend {
   private v = 0;
   private t = 0;
   private token: string | null = null;
+  private turnstileKey: string | null = (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) || null;
   private listeners = new Set<() => void>();
   private loading: Promise<void>;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -53,6 +54,9 @@ export class RemoteBackend implements Backend {
     this.v = b.v;
     this.t = b.now;
     this.me = b.me;
+    if (b.turnstileSiteKey !== undefined) {
+      this.turnstileKey = b.turnstileSiteKey || (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined) || null;
+    }
     if (b.token !== undefined) this.setToken(b.token || null);
     if (b.tokenValid === false) this.setToken(null);
     this.emit();
@@ -67,12 +71,14 @@ export class RemoteBackend implements Backend {
     this.apply(b);
   }
 
-  private async call<T>(method: string, ...args: unknown[]): Promise<T> {
+  private async callWithContext<T>(method: string, args: unknown[], turnstileToken?: string): Promise<T> {
     // JSON turns a missing argument into null, which means something different (e.g. "unpublish"), so drop trailing ones.
-    while (args.length && args[args.length - 1] === undefined) args.pop();
+    const clean = [...args];
+    while (clean.length && clean[clean.length - 1] === undefined) clean.pop();
     let r: Response;
     try {
-      r = await fetch(this.api("rpc"), { method: "POST", headers: { "Content-Type": "application/json", ...this.headers() }, body: JSON.stringify({ method, args }) });
+      const payload = turnstileToken ? { method, args: clean, turnstileToken } : { method, args: clean };
+      r = await fetch(this.api("rpc"), { method: "POST", headers: { "Content-Type": "application/json", ...this.headers() }, body: JSON.stringify(payload) });
     } catch { throw new BackendError("Can't reach the server. Check your connection and try again."); }
     const b = (await r.json().catch(() => ({}))) as StateBody;
     if (!r.ok) throw new BackendError(b.error ?? `The server answered ${r.status}.`);
@@ -80,17 +86,22 @@ export class RemoteBackend implements Backend {
     return b.result as T;
   }
 
+  private call<T>(method: string, ...args: unknown[]): Promise<T> {
+    return this.callWithContext<T>(method, args);
+  }
+
   ready() { return this.loading; }
   db() { return this.state; }
   subscribe(fn: () => void) { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; }
   private emit() { this.listeners.forEach((f) => f()); }
   currentUser(): User | null { return this.state?.users.find((u) => u.id === this.me) ?? null; }
+  turnstileSiteKey() { return this.turnstileKey; }
 
-  login(username: string, password: string) { return this.call<User>("login", username, password); }
-  loginMember(teamId: string, userId: string, password: string) { return this.call<User>("loginMember", teamId, userId, password); }
+  login(username: string, password: string, turnstileToken?: string) { return this.callWithContext<User>("login", [username, password], turnstileToken); }
+  loginMember(teamId: string, userId: string, password: string, turnstileToken?: string) { return this.callWithContext<User>("loginMember", [teamId, userId, password], turnstileToken); }
   logout() { this.setToken(null); this.me = null; this.emit(); void this.refresh(true); }
   changePassword(current: string, next: string) { return this.call<void>("changePassword", current, next); }
-  submitFlag(challengeId: string, value: string) { return this.call<SubmitResult>("submitFlag", challengeId, value); }
+  submitFlag(challengeId: string, value: string, turnstileToken?: string) { return this.callWithContext<SubmitResult>("submitFlag", [challengeId, value], turnstileToken); }
   unlockHint(challengeId: string, index: number) { return this.call<Hint>("unlockHint", challengeId, index); }
 
   updateSettings(patch: Partial<Settings>) { return this.call<void>("updateSettings", patch); }

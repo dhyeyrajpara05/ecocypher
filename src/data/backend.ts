@@ -30,11 +30,12 @@ export interface Backend {
   db(): DB;
   subscribe(fn: () => void): () => void;
   currentUser(): User | null;
-  login(username: string, password: string): Promise<User>;
-  loginMember(teamId: string, userId: string, password: string): Promise<User>;
+  turnstileSiteKey?(): string | null;
+  login(username: string, password: string, turnstileToken?: string): Promise<User>;
+  loginMember(teamId: string, userId: string, password: string, turnstileToken?: string): Promise<User>;
   logout(): void;
   changePassword(current: string, next: string): Promise<void>;
-  submitFlag(challengeId: string, value: string): Promise<SubmitResult>;
+  submitFlag(challengeId: string, value: string, turnstileToken?: string): Promise<SubmitResult>;
   unlockHint(challengeId: string, index: number): Promise<Hint>;
   // admin: event
   updateSettings(patch: Partial<Settings>): Promise<void>;

@@ -6,12 +6,13 @@ import react from "@vitejs/plugin-react";
 const CSP = [
   "default-src 'self'",
   // 'wasm-unsafe-eval' lets the in-browser Python (WebAssembly) start; it does not allow eval() of JS.
-  "script-src 'self' 'wasm-unsafe-eval'",
+  "script-src 'self' 'wasm-unsafe-eval' https://challenges.cloudflare.com",
   "worker-src 'self' blob:",
+  "frame-src https://challenges.cloudflare.com",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
   "img-src 'self' data: https:",
-  "connect-src 'self'",
+  "connect-src 'self' https://challenges.cloudflare.com",
   "media-src 'self' data: blob:",
   "object-src 'none'",
   "base-uri 'self'",

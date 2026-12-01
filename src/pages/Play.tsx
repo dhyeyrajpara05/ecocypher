@@ -11,6 +11,7 @@ import type { CueKey } from "../data/types";
 import { BigTimer, Footer, useEventClock } from "../components/chrome";
 import { SiteHeader } from "../components/SiteHeader";
 import { THEME_INFO, ThemeArt } from "../components/themes";
+import { TurnstileWidget } from "../components/Turnstile";
 import { CountUp, Empty, Modal, TypeChip, useToast, useRun } from "../components/ui";
 import { attemptsLeft, eventStatus, scoreboard, solveCounts, solves, unlockedHints, visibleChallenges, wrongAttempts } from "../data/scoring";
 import { useBackend, useDB, useNow, useUser } from "../data/store";
@@ -32,16 +33,19 @@ function Coins() {
   );
 }
 
-function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => void }) {
+function ChallengeModal({ c, now, onClose }: { c: Challenge | null; now: Date; onClose: () => void }) {
   const be = useBackend();
   const db = useDB();
   const user = useUser()!;
   const toast = useToast();
   const run = useRun();
   const clockState = useEventClock();
+  const siteKey = be.turnstileSiteKey?.() ?? null;
   const [flag, setFlag] = useState("");
   const [msg, setMsg] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileReset, setTurnstileReset] = useState(0);
   const [confirmHint, setConfirmHint] = useState<number | null>(null);
   const [celebrate, setCelebrate] = useState(0);
   const [meme, setMeme] = useState<{ n: number; mood: "wrong" | "lastAttempt" | "outOfAttempts"; text: string; effect: string; seconds: number }>({ n: 0, mood: "wrong", text: "", effect: "shark", seconds: 2.5 });
@@ -52,7 +56,10 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
   const [dealEffect, setDealEffect] = useState("stamp");
   const [golden, setGolden] = useState<{ n: number; message: string; set: RewardSet | null }>({ n: 0, message: "", set: null });
   // Load this challenge's meme sounds as soon as it opens, so they play without delay.
-  useEffect(() => { if (c) for (const k of CUE_KEYS) preloadSound(be.soundSrc(cueFor(db.soundboard, c.cues, k).sound)); }, [c?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setTurnstileToken(null);
+    if (c) for (const k of CUE_KEYS) preloadSound(be.soundSrc(cueFor(db.soundboard, c.cues, k).sound));
+  }, [c?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Plays a moment's sound; returns its cue and how long the sound will last (for the pop-up). */
   const fire = (key: CueKey) => {
     const cue = cueFor(be.db().soundboard, c?.cues, key);
@@ -84,31 +91,48 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
   }
   const theme = c ? THEME_INFO[c.theme] : null;
 
+  const spm = db.settings.submissionsPerMinute;
+  const recentSubs = c ? db.submissions.filter((s) => s.teamId === user.teamId && s.challengeId === c.id && Date.parse(s.at) > now.getTime() - 60_000) : [];
+  const rateLimited = recentSubs.length >= spm;
+  const cooldownSecs = rateLimited
+    ? Math.max(1, Math.ceil((Math.min(...recentSubs.map((s) => Date.parse(s.at))) + 60_000 - now.getTime()) / 1000))
+    : 0;
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!c) return;
-    setBusy(true);
-    const r = await be.submitFlag(c.id, flag);
-    setBusy(false);
-    setMsg({ tone: r.correct ? "ok" : "bad", text: r.message });
-    if (r.correct && !r.alreadySolved) {
-      setCelebrate((x) => x + 1); setFlag(""); setWonPoints(r.points ?? c.points);
-      const f = fire("correct");
-      // A golden ticket gets its own gold reveal (which stays up for the downloads) instead of the usual "DEAL!".
-      if (r.golden) { const g = r.golden; setGolden((x) => ({ n: x.n + 1, message: g.message, set: g.set })); }
-      else { setDealText(f.cue.text); setDealEffect(pickDealEffect(f.cue.effect)); setDealSecs(f.cue.seconds); void f.length.then(setDealSecs); setWon((x) => x + 1); }
-      toast(`${c.title}: +${r.points} points for your team`, "ok");
+    if (siteKey && !turnstileToken) {
+      setMsg({ tone: "bad", text: "Complete the verification check first." });
+      return;
     }
-    if (r.ok && !r.correct) {
-      // Which moment is it? Uses the fresh data the server just sent back.
-      const fresh = be.db().challenges.find((x) => x.id === c.id) ?? c;
-      const leftNow = attemptsLeft(be.db(), user.teamId!, fresh);
-      const mood = fresh.maxAttempts > 0 && leftNow <= 0 ? "outOfAttempts" : fresh.maxAttempts > 0 && leftNow === 1 ? "lastAttempt" : "wrong";
-      const { cue, length } = fire(mood);
-      const n = meme.n + 1;
-      // A random animation each time (unless the admin locked one), lasting exactly as long as the sound.
-      setMeme({ n, mood, text: cue.text, effect: pickEffect(cue.effect), seconds: cue.seconds });
-      void length.then((s) => setMeme((m) => (m.n === n ? { ...m, seconds: s } : m)));
+    setBusy(true);
+    try {
+      const r = await be.submitFlag(c.id, flag, turnstileToken ?? undefined);
+      setMsg({ tone: r.correct ? "ok" : "bad", text: r.message });
+      if (r.correct && !r.alreadySolved) {
+        setCelebrate((x) => x + 1); setFlag(""); setWonPoints(r.points ?? c.points);
+        const f = fire("correct");
+        // A golden ticket gets its own gold reveal (which stays up for the downloads) instead of the usual "DEAL!".
+        if (r.golden) { const g = r.golden; setGolden((x) => ({ n: x.n + 1, message: g.message, set: g.set })); }
+        else { setDealText(f.cue.text); setDealEffect(pickDealEffect(f.cue.effect)); setDealSecs(f.cue.seconds); void f.length.then(setDealSecs); setWon((x) => x + 1); }
+        toast(`${c.title}: +${r.points} points for your team`, "ok");
+      }
+      if (r.ok && !r.correct) {
+        // Which moment is it? Uses the fresh data the server just sent back.
+        const fresh = be.db().challenges.find((x) => x.id === c.id) ?? c;
+        const leftNow = attemptsLeft(be.db(), user.teamId!, fresh);
+        const mood = fresh.maxAttempts > 0 && leftNow <= 0 ? "outOfAttempts" : fresh.maxAttempts > 0 && leftNow === 1 ? "lastAttempt" : "wrong";
+        const { cue, length } = fire(mood);
+        const n = meme.n + 1;
+        // A random animation each time (unless the admin locked one), lasting exactly as long as the sound.
+        setMeme({ n, mood, text: cue.text, effect: pickEffect(cue.effect), seconds: cue.seconds });
+        void length.then((s) => setMeme((m) => (m.n === n ? { ...m, seconds: s } : m)));
+      }
+    } catch (err) {
+      setMsg({ tone: "bad", text: (err as Error).message });
+    } finally {
+      setBusy(false);
+      if (siteKey) { setTurnstileToken(null); setTurnstileReset((n) => n + 1); }
     }
   }
 
@@ -189,10 +213,20 @@ function ChallengeModal({ c, onClose }: { c: Challenge | null; onClose: () => vo
             ) : left <= 0 ? (
               <p className="rounded-2xl bg-coral-100/60 px-4 py-3 text-[15px] text-deep/80"><b>Out of attempts.</b> Your team used all {c.maxAttempts} on this one. An organiser can add more if they choose.</p>
             ) : (
-              <form onSubmit={submit} className="flex flex-col gap-3 sm:flex-row">
-                <label htmlFor="flag" className="sr-only">Flag</label>
-                <input id="flag" className="field font-mono" placeholder="ECO{...}" value={flag} onChange={(e) => setFlag(e.target.value)} autoComplete="off" spellCheck={false} />
-                <button className="btn btn-kelp shrink-0" disabled={busy || !flag.trim()}>{busy ? "Checking…" : "Submit flag"}</button>
+              <form onSubmit={submit} className="space-y-3">
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <label htmlFor="flag" className="sr-only">Flag</label>
+                  <input id="flag" className="field font-mono" placeholder="ECO{...}" value={flag} onChange={(e) => setFlag(e.target.value)} autoComplete="off" spellCheck={false} />
+                  <button className="btn btn-kelp shrink-0" disabled={busy || !flag.trim() || rateLimited || (!!siteKey && !turnstileToken)}>
+                    {busy ? "Checking…" : rateLimited ? `Wait ${cooldownSecs}s` : siteKey && !turnstileToken ? "Verifying…" : "Submit flag"}
+                  </button>
+                </div>
+                {siteKey && <TurnstileWidget key={c.id} siteKey={siteKey} action="submit_flag" resetKey={turnstileReset} onToken={setTurnstileToken} />}
+                {rateLimited && (
+                  <p role="status" className="text-[13px] font-medium text-coral">
+                    Rate limit reached ({spm}/min per challenge) — try again in {cooldownSecs}s.
+                  </p>
+                )}
               </form>
             )}
             <AnimatePresence>
@@ -313,13 +347,20 @@ export default function Play() {
   const user = useUser()!;
   const now = useNow(1000);
   const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "unsolved" | "solved">("all");
   const [openId, setOpenId] = useState<string | null>(null);
   const team = db.teams.find((t) => t.id === user.teamId);
   const board = scoreboard(db);
   const row = board.find((r) => r.teamId === user.teamId);
   const counts = solveCounts(db);
   const mySolved = new Set(solves(db).filter((s) => s.teamId === user.teamId).map((s) => s.challengeId));
-  const visible = visibleChallenges(db, now).filter((c) => typeFilter === "all" || c.typeId === typeFilter);
+  const liveVisible = visibleChallenges(db, now);
+  const solvedCount = liveVisible.filter((c) => mySolved.has(c.id)).length;
+  const unsolvedCount = liveVisible.length - solvedCount;
+  const visible = liveVisible.filter((c) =>
+    (typeFilter === "all" || c.typeId === typeFilter) &&
+    (statusFilter === "all" || (statusFilter === "solved" ? mySolved.has(c.id) : !mySolved.has(c.id)))
+  );
   const clockStatus = eventStatus(db, now);
   const current = db.challenges.find((c) => c.id === openId) ?? null;
   const waves = [...db.waves].sort((a, b) => b.number - a.number);
@@ -364,16 +405,34 @@ export default function Play() {
           </a>
         )}
 
-        <div className="mt-8 flex flex-wrap gap-2" role="group" aria-label="Filter by challenge type">
-          <button className={`chip px-3.5 py-1.5 text-[13px] ${typeFilter === "all" ? "bg-deep text-white" : "bg-white text-deep ring-1 ring-fin-200"}`} onClick={() => setTypeFilter("all")}>All types</button>
-          {db.types.map((t) => (
-            <button key={t.id} className={`chip px-3.5 py-1.5 text-[13px] ${typeFilter === t.id ? "text-white" : "bg-white ring-1 ring-fin-200"}`}
-              style={typeFilter === t.id ? { background: t.colour } : { color: t.colour }} onClick={() => setTypeFilter(t.id)}>{t.name}</button>
-          ))}
+        <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by challenge type">
+            <button className={`chip px-3.5 py-1.5 text-[13px] ${typeFilter === "all" ? "bg-deep text-white" : "bg-white text-deep ring-1 ring-fin-200"}`} onClick={() => setTypeFilter("all")}>All types</button>
+            {db.types.map((t) => (
+              <button key={t.id} className={`chip px-3.5 py-1.5 text-[13px] ${typeFilter === t.id ? "text-white" : "bg-white ring-1 ring-fin-200"}`}
+                style={typeFilter === t.id ? { background: t.colour } : { color: t.colour }} onClick={() => setTypeFilter(t.id)}>{t.name}</button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Filter by solve status">
+            {([
+              ["all", "All"],
+              ["unsolved", `Unsolved (${unsolvedCount})`],
+              ["solved", `Solved (${solvedCount})`],
+            ] as const).map(([key, label]) => (
+              <button key={key} aria-pressed={statusFilter === key}
+                className={`chip px-3.5 py-1.5 text-[13px] ${statusFilter === key ? (key === "solved" ? "bg-kelp text-white" : "bg-deep text-white") : "bg-white text-deep ring-1 ring-fin-200"}`}
+                onClick={() => setStatusFilter(key)}>{label}</button>
+            ))}
+          </div>
         </div>
 
         {visible.length === 0 ? (
-          <div className="mt-8">{clockStatus === "not-started"
+          <div className="mt-8">{liveVisible.length > 0 ? (
+            <Empty title="No challenges match these filters">
+              <p>Try switching the type or solve-status filter to see more challenges.</p>
+              <button type="button" className="btn btn-line btn-sm mt-4" onClick={() => { setTypeFilter("all"); setStatusFilter("all"); }}>Show all challenges</button>
+            </Empty>
+          ) : clockStatus === "not-started"
             ? <Empty title="Challenges unlock when the event starts">Nothing is shown until the organisers start the event clock. Get your team ready; this page updates on its own the moment it begins.</Empty>
             : <Empty title="No challenges are live yet">New challenges appear here the moment the organisers post them. This page updates on its own.</Empty>}</div>
         ) : (
@@ -385,11 +444,12 @@ export default function Play() {
               </section>
             )}
             {waves.map((w) => {
+              const waveAll = liveVisible.filter((c) => c.waveId === w.id);
               const list = visible.filter((c) => c.waveId === w.id).sort((a, b) => a.points - b.points);
               if (!list.length) return null;
               return (
                 <section key={w.id} className="mt-10">
-                  <div className="mb-4 flex flex-wrap items-baseline gap-3"><h2 className="text-[20px] font-bold">Wave {w.number}</h2><span className="text-[13.5px] text-deep/60">{list.filter((c) => mySolved.has(c.id)).length} of {list.length} solved</span></div>
+                  <div className="mb-4 flex flex-wrap items-baseline gap-3"><h2 className="text-[20px] font-bold">Wave {w.number}</h2><span className="text-[13.5px] text-deep/60">{waveAll.filter((c) => mySolved.has(c.id)).length} of {waveAll.length} solved</span></div>
                   {grid(list)}
                 </section>
               );
@@ -398,7 +458,7 @@ export default function Play() {
         )}
       </main>
       <Footer />
-      <ChallengeModal c={current} onClose={() => setOpenId(null)} />
+      <ChallengeModal c={current} now={now} onClose={() => setOpenId(null)} />
       <EasterEggs />
     </div>
   );
