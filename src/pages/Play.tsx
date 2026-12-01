@@ -18,6 +18,27 @@ import { useBackend, useDB, useNow, useUser } from "../data/store";
 import type { Challenge, RewardSet } from "../data/types";
 import { ago, clock } from "../lib/format";
 
+const URL_RE = /(https?:\/\/[^\s<>"']+)/g;
+
+/** Turns http/https URLs in challenge descriptions into clickable links opening in a new tab. */
+function linkify(text: string) {
+  return text.split(URL_RE).map((part, i) => {
+    if (i % 2 === 0) return part;
+    const match = /^(.*?)([.,!?;:)\]]*)$/.exec(part);
+    const url = match?.[1] || part;
+    const trail = match?.[2] || "";
+    return (
+      <span key={i}>
+        <a href={url} target="_blank" rel="noopener noreferrer"
+          className="font-medium text-kelp underline decoration-kelp/40 underline-offset-2 break-all hover:text-deep">
+          {url}
+        </a>
+        {trail}
+      </span>
+    );
+  });
+}
+
 function Coins() {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-visible" aria-hidden="true">
@@ -157,7 +178,7 @@ function ChallengeModal({ c, now, onClose }: { c: Challenge | null; now: Date; o
             <span className="chip bg-brass-100 text-brass-600">{c.points} points</span>
             <span className="text-deep/60">{wave ? `Wave ${wave.number}` : "Single challenge"}</span>
           </div>
-          <div className="mt-5 whitespace-pre-line text-[15.5px] leading-relaxed text-deep/90">{c.description || "No description yet."}</div>
+          <div className="mt-5 whitespace-pre-line text-[15.5px] leading-relaxed text-deep/90">{c.description ? linkify(c.description) : "No description yet."}</div>
           {c.files.length > 0 && (
             <div className="mt-5">
               <p className="label">Files</p>
@@ -217,7 +238,7 @@ function ChallengeModal({ c, now, onClose }: { c: Challenge | null; now: Date; o
               <form onSubmit={submit} className="space-y-3">
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <label htmlFor="flag" className="sr-only">Flag</label>
-                  <input id="flag" className="field font-mono" placeholder="ECO{...}" value={flag} onChange={(e) => setFlag(e.target.value)} autoComplete="off" spellCheck={false} />
+                  <input id="flag" className="field font-mono" placeholder="SHARK{...}" value={flag} onChange={(e) => setFlag(e.target.value)} autoComplete="off" spellCheck={false} />
                   <button className="btn btn-kelp shrink-0" disabled={busy || !flag.trim() || rateLimited || (!!siteKey && !turnstileToken)}>
                     {busy ? "Checking…" : rateLimited ? `Wait ${cooldownSecs}s` : siteKey && !turnstileToken ? "Verifying…" : "Submit flag"}
                   </button>

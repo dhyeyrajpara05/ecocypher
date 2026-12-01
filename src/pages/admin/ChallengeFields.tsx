@@ -36,7 +36,7 @@ export function ChallengeFields({ value, onChange, idPrefix, editing = false, ch
       </div>
       <div className="sm:col-span-6"><label className="label" htmlFor={id("d")}>Description</label><textarea id={id("d")} className="field h-28" value={value.description} onChange={(e) => set("description", e.target.value)} placeholder="The story and the task. Line breaks are kept." /></div>
       <div className="sm:col-span-3"><label className="label" htmlFor={id("f")}>Flag</label>
-        <input id={id("f")} className="field font-mono" value={value.flag ?? ""} onChange={(e) => set("flag", e.target.value)} placeholder={editing ? "Leave empty to keep the current flag" : "ECO{...}"} autoComplete="off" spellCheck={false} />
+        <input id={id("f")} className="field font-mono" value={value.flag ?? ""} onChange={(e) => set("flag", e.target.value)} placeholder={editing ? "Leave empty to keep the current flag" : "SHARK{...}"} autoComplete="off" spellCheck={false} />
         <label className="mt-1.5 flex items-center gap-2 text-[13px]"><input type="checkbox" checked={value.caseSensitive} onChange={(e) => set("caseSensitive", e.target.checked)} />Case-sensitive</label></div>
       <div className="sm:col-span-3"><label className="label" htmlFor={id("a")}>Attempts per team</label>
         <input id={id("a")} type="number" min={0} className="field" value={value.maxAttempts} onChange={(e) => set("maxAttempts", Math.max(0, Number(e.target.value)))} />

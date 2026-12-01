@@ -112,7 +112,7 @@ export default function Faq() {
     {
       group: "Flags",
       items: [
-        { q: "What does a flag look like?", tags: "flag format ECO braces", a: <>Flags look like <code className="code">ECO{"{...}"}</code>. Submit the whole thing, including <code className="code">ECO{"{"}</code> and the closing <code className="code">{"}"}</code>, unless the challenge says otherwise.</> },
+        { q: "What does a flag look like?", tags: "flag format SHARK ECO braces", a: <>Flags look like <code className="code">SHARK{"{...}"}</code>. Submit the whole thing, including <code className="code">SHARK{"{"}</code> and the closing <code className="code">{"}"}</code>, unless the challenge says otherwise.</> },
         { q: "Are flags case-sensitive? What about spaces?", tags: "case sensitive uppercase lowercase spaces", a: <>Spaces before and after the flag are ignored. Most flags are not case-sensitive. If a challenge needs exact capitals, its description tells you.</> },
         { q: "I'm sure my flag is right but it's rejected.", tags: "wrong rejected correct not accepted", a: <>Check the format (prefix and braces), typos such as 0 vs O or l vs 1, extra characters inside the braces, and whether the challenge asks for a specific format (for example a date as YYYY-MM-DD or a number with no commas). Then re-read the question: most "right but rejected" flags answer a slightly different question.</> },
         { q: "How many attempts do we get?", tags: "attempts limit guesses out of attempts", a: <>Each challenge shows its limit. Attempts are shared by the whole team, so a teammate's wrong guess uses one of yours. When they run out, the flag box closes for your team. Organisers can add attempts for everyone if a challenge turns out too tight.</> },
@@ -185,7 +185,7 @@ export default function Faq() {
           <h2 className="text-[26px] font-bold">The rules at a glance</h2>
           <dl className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {[
-              ["Flag format", <><code className="code">ECO{"{...}"}</code>. Submit the whole thing, braces included. Not case-sensitive unless the challenge says so.</>],
+              ["Flag format", <><code className="code">SHARK{"{...}"}</code>. Submit the whole thing, braces included. Not case-sensitive unless the challenge says so.</>],
               ["Clock", clock ? <>{clock}. Challenges, hints and the flag box open when the organisers start the clock and close when it hits zero.</> : <>No fixed limit this time. Challenges, hints and flags open at the start; the organisers end the event.</>],
               ["Teams", <>Up to {s.teamSize} members, each with their own login. Every point goes to the team.</>],
               ["Scoring", <>Each challenge scores its points once per team. Paid hints take points off. On equal points, the team that got there first ranks higher.</>],
