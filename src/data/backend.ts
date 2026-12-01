@@ -86,6 +86,7 @@ export interface Backend {
   /** A URL the browser can play for a sound reference ("builtin:…" or "upload:…"), or null. */
   soundSrc(ref: string): string | null;
   deleteNotification(id: string): Promise<void>;
+  clearAdminAlerts?(): Promise<void>;
   exportJSON(): Promise<string>;
   importJSON(text: string): Promise<void>;
   /** Clears the event but keeps the admin who pressed it (same password), the settings, types and soundboard. */
@@ -328,9 +329,32 @@ export class LocalBackend implements Backend {
 
   private async checkPassword(u: User | undefined, password: string, msg: string) {
     if (!u || !sameHash(await hashPassword(password, u.passwordSalt), u.passwordHash)) throw new BackendError(msg);
+    const nowIso = new Date().toISOString();
+    const activeSessionMs = 8 * 3600_000;
+    const hadActiveSession = !!u.sessionId && !!u.sessionAt && Date.now() - Date.parse(u.sessionAt) < activeSessionMs;
+    const nextSessionId = randomId("ses-");
+    this.commit((d) => {
+      const target = d.users.find((x) => x.id === u.id)!;
+      target.sessionId = nextSessionId;
+      target.sessionAt = nowIso;
+      if (hadActiveSession) {
+        const teamName = target.teamId ? d.teams.find((t) => t.id === target.teamId)?.name ?? null : null;
+        d.adminAlerts ??= [];
+        d.adminAlerts.unshift({
+          id: randomId("al-"),
+          userId: target.id,
+          username: target.username,
+          displayName: target.displayName,
+          teamName,
+          at: nowIso,
+          message: `${target.displayName}${teamName ? ` (${teamName})` : ""} logged in from a new browser or tab; the previous session was signed out.`,
+        });
+        if (d.adminAlerts.length > 200) d.adminAlerts.length = 200;
+      }
+    });
     this.storage.setItem(SESSION, u.id);
     this.emit();
-    return u;
+    return this.state.users.find((x) => x.id === u.id)!;
   }
   login(username: string, password: string) {
     const u = this.state.users.find((x) => x.username.toLowerCase() === username.trim().toLowerCase());
@@ -340,7 +364,17 @@ export class LocalBackend implements Backend {
     const u = this.state.users.find((x) => x.id === userId && x.teamId === teamId && x.role === "player");
     return this.checkPassword(u, password, "That password isn't right for this member. Check your team sheet.");
   }
-  logout() { this.storage.removeItem(SESSION); this.emit(); }
+  logout() {
+    const id = this.storage.getItem(SESSION);
+    if (id && this.state.users.some((u) => u.id === id && u.sessionId)) {
+      this.commit((d) => {
+        const u = d.users.find((x) => x.id === id);
+        if (u) { u.sessionId = null; u.sessionAt = null; }
+      });
+    }
+    this.storage.removeItem(SESSION);
+    this.emit();
+  }
 
   async changePassword(current: string, next: string) {
     const u = this.requireUser();
@@ -827,6 +861,7 @@ export class LocalBackend implements Backend {
     this.commit((d) => d.notifications.unshift({ id: randomId("n-"), title: title.trim(), body: body.trim(), level, at: new Date().toISOString() }));
   }
   async deleteNotification(id: string) { this.requireAdmin(); this.commit((d) => { d.notifications = d.notifications.filter((a) => a.id !== id); }); }
+  async clearAdminAlerts() { this.requireAdmin(); this.commit((d) => { d.adminAlerts = []; }); }
 
   async exportJSON() { this.requireAdmin(); return JSON.stringify(this.state, null, 2); }
   async importJSON(text: string) {

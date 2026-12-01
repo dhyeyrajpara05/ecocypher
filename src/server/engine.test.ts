@@ -262,3 +262,38 @@ describe("turnstile and rate limiting", () => {
     expect(otherIp.status).toBe(400);
   }, 30_000);
 });
+
+describe("single-session enforcement", () => {
+  it("invalidates the earlier session on concurrent login, alerts admin only, and allows clean re-login after logout", async () => {
+    const a = await adminToken();
+    // 1. First login works
+    const tok1 = (await call(null, "loginMember", "t4", "t4-u1", DEMO_PLAYER_PASSWORD)).body.token!;
+    expect((await state(tok1)).body.me).toBe("t4-u1");
+
+    // 2. Second login without logging out kicks out tok1 and logs an adminAlert
+    const tok2 = (await call(null, "loginMember", "t4", "t4-u1", DEMO_PLAYER_PASSWORD)).body.token!;
+    expect(tok2).not.toBe(tok1);
+    const oldState = (await state(tok1)).body as Body & { tokenValid?: boolean };
+    expect(oldState.me).toBeNull();
+    expect(oldState.tokenValid).toBe(false);
+    expect((await call(tok1, "submitFlag", "c7", "ECO{wrong}")).status).toBe(400);
+    expect((await state(tok2)).body.me).toBe("t4-u1");
+
+    // Alert is visible to admin, hidden from players & visitors
+    const adminView = (await state(a)).body.view;
+    expect(adminView.adminAlerts?.length).toBe(1);
+    expect(adminView.adminAlerts?.[0].userId).toBe("t4-u1");
+    expect((await state(tok2)).body.view.adminAlerts).toBeUndefined();
+    expect((await state(null)).body.view.adminAlerts).toBeUndefined();
+
+    // Players cannot clear admin alerts; admin can
+    expect((await call(tok2, "clearAdminAlerts")).status).toBe(400);
+    expect((await call(a, "clearAdminAlerts")).status).toBe(200);
+    expect((await state(a)).body.view.adminAlerts).toHaveLength(0);
+
+    // 3. Explicit logout clears session so next login triggers no alert
+    expect((await call(tok2, "logout")).status).toBe(200);
+    expect((await call(null, "loginMember", "t4", "t4-u1", DEMO_PLAYER_PASSWORD)).status).toBe(200);
+    expect((await state(a)).body.view.adminAlerts).toHaveLength(0);
+  }, 60_000);
+});

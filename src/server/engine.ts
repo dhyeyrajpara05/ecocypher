@@ -25,11 +25,11 @@ export interface Reply { status: number; body?: unknown; raw?: { mime: string; b
 
 /** Everything the browser may call. Anything else is refused. */
 const METHODS = new Set([
-  "login", "loginMember", "changePassword", "submitFlag", "unlockHint",
+  "login", "loginMember", "logout", "changePassword", "submitFlag", "unlockHint",
   "updateSettings", "startTimer", "extendTimer", "endEventNow", "resetTimer", "updateType", "addType",
   "postWave", "saveChallenge", "setRelease", "groupIntoWave", "splitWave", "addAttempts", "deleteChallenge",
   "createTeam", "importTeams", "renameTeam", "deleteTeam", "addMember", "resetPassword", "setPassword", "deleteUser",
-  "postNotification", "deleteNotification", "exportJSON", "importJSON", "startFresh", "loadDemo",
+  "postNotification", "deleteNotification", "clearAdminAlerts", "exportJSON", "importJSON", "startFresh", "loadDemo",
   "updateCue", "uploadSound", "deleteSound",
   "bulkChallenges", "uploadFile", "updateFinals", "publishFinals", "setGoldenAssignment",
 ]);
@@ -41,7 +41,7 @@ const LOCK_MS = 5 * 60_000;
 const ACCOUNT_MAX_MISSES = 5;
 const IP_WINDOW_MS = 60_000;
 const IP_LIMITS: Record<string, number> = { login: 120, loginMember: 120, submitFlag: 180, changePassword: 30 };
-const MUST_CHANGE_ALLOWED = new Set(["changePassword", "login", "loginMember"]);
+const MUST_CHANGE_ALLOWED = new Set(["changePassword", "login", "loginMember", "logout"]);
 const lockKey = (s: string) => `lock:${s.toLowerCase().replace(/[^a-z0-9._@-]/g, "_").slice(0, 80)}`;
 const rateKey = (method: string, ip: string) => `rl:${method}:${ip.toLowerCase().replace(/[^a-z0-9.:_-]/g, "_").slice(0, 64)}`;
 const turnstileSiteKey = (env: Env) =>
@@ -131,24 +131,25 @@ function secretOf(env: Env) {
   if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 16) throw new Error("SESSION_SECRET is not set (use at least 16 random characters).");
   return env.SESSION_SECRET;
 }
-/** The token is tied to the password, so resetting a password logs that person out everywhere. */
+/** The token is tied to the password and active session id, so a password reset or new login signs out older browsers. */
 async function sign(env: Env, u: User) {
-  const body = `${u.id}.${Date.now() + TOKEN_HOURS * 3600_000}.${u.passwordHash.slice(0, 12)}`;
+  const sid = u.sessionId ?? "";
+  const body = `${u.id}.${Date.now() + TOKEN_HOURS * 3600_000}.${u.passwordHash.slice(0, 12)}.${sid}`;
   return `${body}.${await hmac(secretOf(env), body)}`;
 }
 async function verify(env: Env, db: DB, token: string | null): Promise<User | null> {
   if (!token) return null;
   const parts = token.split(".");
-  if (parts.length !== 4) return null;
-  const [id, exp, fp, sig] = parts;
+  if (parts.length !== 5) return null;
+  const [id, exp, fp, sid, sig] = parts;
   if (Number(exp) < Date.now()) return null;
-  const want = await hmac(secretOf(env), `${id}.${exp}.${fp}`);
+  const want = await hmac(secretOf(env), `${id}.${exp}.${fp}.${sid}`);
   if (want.length !== sig.length) return null;
   let diff = 0;
   for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
   if (diff) return null;
   const u = db.users.find((x) => x.id === id);
-  return u && u.passwordHash.slice(0, 12) === fp ? u : null;
+  return u && u.passwordHash.slice(0, 12) === fp && (u.sessionId ?? "") === sid ? u : null;
 }
 
 // ------------------------------------------------------------------ data

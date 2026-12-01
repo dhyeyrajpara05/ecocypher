@@ -18,7 +18,7 @@ const omit = <T extends object>(o: T, keys: string[]): T => {
   for (const k of keys) delete c[k];
   return c as T;
 };
-const SECRET_USER = ["passwordHash", "passwordSalt"];
+const SECRET_USER = ["passwordHash", "passwordSalt", "sessionId", "sessionAt"];
 const SECRET_CHALLENGE = ["flagHash", "flagSalt"];
 
 /** The minimum about another person: enough to log in as them (with their password) and to show points. */
@@ -54,6 +54,8 @@ export function publicView(db: DB, me: User | null, now = new Date()): DB {
     v.challenges = v.challenges.map((c) => omit(c, SECRET_CHALLENGE));
     return v;
   }
+  // Admin-only security alerts must never be sent to players or visitors.
+  delete v.adminAlerts;
 
   const team = me?.teamId ?? null;
   const t = now.getTime();

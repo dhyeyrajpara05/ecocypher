@@ -16,9 +16,31 @@ export function NotificationsAdmin() {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [level, setLevel] = useState<NoticeLevel>("info");
+  const alerts = db.adminAlerts ?? [];
   return (
     <div className="max-w-3xl">
       <PageHead title="Notifications">Messages appear on every player's Notifications page, pop up while they play, and show as an unread badge.</PageHead>
+      {alerts.length > 0 && (
+        <section className="mb-8 rounded-2xl border border-coral/40 bg-coral-100/40 p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-[17px] font-semibold text-coral">Concurrent login alerts ({alerts.length})</h2>
+              <p className="text-[13px] text-deep/70">Triggered when an account logs in from a second browser or incognito tab without logging out first.</p>
+            </div>
+            {be.clearAdminAlerts && (
+              <button type="button" className="btn btn-line btn-sm" onClick={() => run(be.clearAdminAlerts!(), "Alerts cleared")}>Clear alerts</button>
+            )}
+          </div>
+          <ul className="space-y-2">
+            {alerts.map((a) => (
+              <li key={a.id} className="rounded-xl border border-coral/25 bg-white px-4 py-2.5 text-[14px]">
+                <span className="text-[12px] text-deep/55">{ago(a.at, now)}</span>
+                <p className="font-medium text-deep">{a.message}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <form className="panel space-y-4 p-5" onSubmit={(e) => {
         e.preventDefault();
         void run(be.postNotification(title, body, level), "Notification sent").then((ok) => { if (ok) { setTitle(""); setBody(""); setLevel("info"); } });

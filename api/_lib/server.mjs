@@ -430,7 +430,7 @@ var omit = (o, keys) => {
   for (const k of keys) delete c[k];
   return c;
 };
-var SECRET_USER = ["passwordHash", "passwordSalt"];
+var SECRET_USER = ["passwordHash", "passwordSalt", "sessionId", "sessionAt"];
 var SECRET_CHALLENGE = ["flagHash", "flagSalt"];
 var publicUser = (u) => ({ id: u.id, displayName: u.displayName, role: u.role, teamId: u.teamId });
 var stubChallenge = (c) => ({
@@ -463,6 +463,7 @@ function publicView(db, me, now = /* @__PURE__ */ new Date()) {
     v.challenges = v.challenges.map((c) => omit(c, SECRET_CHALLENGE));
     return v;
   }
+  delete v.adminAlerts;
   const team = me?.teamId ?? null;
   const t = now.getTime();
   const frozen = db.settings.freezeAt && Date.parse(db.settings.freezeAt) <= t ? Date.parse(db.settings.freezeAt) : null;
@@ -754,9 +755,32 @@ var LocalBackend = class {
   }
   async checkPassword(u, password, msg) {
     if (!u || !sameHash(await hashPassword(password, u.passwordSalt), u.passwordHash)) throw new BackendError(msg);
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const activeSessionMs = 8 * 36e5;
+    const hadActiveSession = !!u.sessionId && !!u.sessionAt && Date.now() - Date.parse(u.sessionAt) < activeSessionMs;
+    const nextSessionId = randomId("ses-");
+    this.commit((d) => {
+      const target = d.users.find((x) => x.id === u.id);
+      target.sessionId = nextSessionId;
+      target.sessionAt = nowIso;
+      if (hadActiveSession) {
+        const teamName = target.teamId ? d.teams.find((t) => t.id === target.teamId)?.name ?? null : null;
+        d.adminAlerts ??= [];
+        d.adminAlerts.unshift({
+          id: randomId("al-"),
+          userId: target.id,
+          username: target.username,
+          displayName: target.displayName,
+          teamName,
+          at: nowIso,
+          message: `${target.displayName}${teamName ? ` (${teamName})` : ""} logged in from a new browser or tab; the previous session was signed out.`
+        });
+        if (d.adminAlerts.length > 200) d.adminAlerts.length = 200;
+      }
+    });
     this.storage.setItem(SESSION, u.id);
     this.emit();
-    return u;
+    return this.state.users.find((x) => x.id === u.id);
   }
   login(username, password) {
     const u = this.state.users.find((x) => x.username.toLowerCase() === username.trim().toLowerCase());
@@ -767,6 +791,16 @@ var LocalBackend = class {
     return this.checkPassword(u, password, "That password isn't right for this member. Check your team sheet.");
   }
   logout() {
+    const id = this.storage.getItem(SESSION);
+    if (id && this.state.users.some((u) => u.id === id && u.sessionId)) {
+      this.commit((d) => {
+        const u = d.users.find((x) => x.id === id);
+        if (u) {
+          u.sessionId = null;
+          u.sessionAt = null;
+        }
+      });
+    }
     this.storage.removeItem(SESSION);
     this.emit();
   }
@@ -1353,6 +1387,12 @@ var LocalBackend = class {
       d.notifications = d.notifications.filter((a) => a.id !== id);
     });
   }
+  async clearAdminAlerts() {
+    this.requireAdmin();
+    this.commit((d) => {
+      d.adminAlerts = [];
+    });
+  }
   async exportJSON() {
     this.requireAdmin();
     return JSON.stringify(this.state, null, 2);
@@ -1399,6 +1439,7 @@ var LocalBackend = class {
 var METHODS = /* @__PURE__ */ new Set([
   "login",
   "loginMember",
+  "logout",
   "changePassword",
   "submitFlag",
   "unlockHint",
@@ -1426,6 +1467,7 @@ var METHODS = /* @__PURE__ */ new Set([
   "deleteUser",
   "postNotification",
   "deleteNotification",
+  "clearAdminAlerts",
   "exportJSON",
   "importJSON",
   "startFresh",
@@ -1446,7 +1488,7 @@ var LOCK_MS = 5 * 6e4;
 var ACCOUNT_MAX_MISSES = 5;
 var IP_WINDOW_MS = 6e4;
 var IP_LIMITS = { login: 120, loginMember: 120, submitFlag: 180, changePassword: 30 };
-var MUST_CHANGE_ALLOWED = /* @__PURE__ */ new Set(["changePassword", "login", "loginMember"]);
+var MUST_CHANGE_ALLOWED = /* @__PURE__ */ new Set(["changePassword", "login", "loginMember", "logout"]);
 var lockKey = (s) => `lock:${s.toLowerCase().replace(/[^a-z0-9._@-]/g, "_").slice(0, 80)}`;
 var rateKey = (method, ip) => `rl:${method}:${ip.toLowerCase().replace(/[^a-z0-9.:_-]/g, "_").slice(0, 64)}`;
 var turnstileSiteKey = (env) => (env.TURNSTILE_SECRET_KEY ? env.TURNSTILE_SITE_KEY || env.VITE_TURNSTILE_SITE_KEY : void 0) || void 0;
@@ -1544,22 +1586,23 @@ function secretOf(env) {
   return env.SESSION_SECRET;
 }
 async function sign(env, u) {
-  const body = `${u.id}.${Date.now() + TOKEN_HOURS * 36e5}.${u.passwordHash.slice(0, 12)}`;
+  const sid = u.sessionId ?? "";
+  const body = `${u.id}.${Date.now() + TOKEN_HOURS * 36e5}.${u.passwordHash.slice(0, 12)}.${sid}`;
   return `${body}.${await hmac(secretOf(env), body)}`;
 }
 async function verify(env, db, token) {
   if (!token) return null;
   const parts = token.split(".");
-  if (parts.length !== 4) return null;
-  const [id, exp, fp, sig] = parts;
+  if (parts.length !== 5) return null;
+  const [id, exp, fp, sid, sig] = parts;
   if (Number(exp) < Date.now()) return null;
-  const want = await hmac(secretOf(env), `${id}.${exp}.${fp}`);
+  const want = await hmac(secretOf(env), `${id}.${exp}.${fp}.${sid}`);
   if (want.length !== sig.length) return null;
   let diff = 0;
   for (let i = 0; i < want.length; i++) diff |= want.charCodeAt(i) ^ sig.charCodeAt(i);
   if (diff) return null;
   const u = db.users.find((x) => x.id === id);
-  return u && u.passwordHash.slice(0, 12) === fp ? u : null;
+  return u && u.passwordHash.slice(0, 12) === fp && (u.sessionId ?? "") === sid ? u : null;
 }
 async function load(kv2, env) {
   const got = await kv2.read();

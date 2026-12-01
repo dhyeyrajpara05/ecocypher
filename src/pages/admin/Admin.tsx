@@ -1,6 +1,7 @@
+import { useEffect, useRef } from "react";
 import { NavLink, Navigate, Route, Routes, useNavigate } from "react-router-dom";
 import { TimerPill } from "../../components/chrome";
-import { Logo } from "../../components/ui";
+import { Logo, useToast } from "../../components/ui";
 import { useBackend, useDB, useUser } from "../../data/store";
 import Dashboard from "./Dashboard";
 import Post from "./Post";
@@ -45,6 +46,14 @@ export default function Admin() {
   const be = useBackend();
   const user = useUser();
   const nav = useNavigate();
+  const toast = useToast();
+  const latestAlert = db.adminAlerts?.[0];
+  const lastAlertId = useRef(latestAlert?.id);
+  useEffect(() => {
+    if (latestAlert && latestAlert.id !== lastAlertId.current) toast(latestAlert.message, "bad");
+    lastAlertId.current = latestAlert?.id;
+  }, [latestAlert, toast]);
+  const alertCount = db.adminAlerts?.length ?? 0;
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[15rem_1fr]">
       <aside className="bg-deep text-aqua lg:sticky lg:top-0 lg:h-screen">
@@ -58,7 +67,8 @@ export default function Admin() {
               className={({ isActive }) => `flex items-center gap-3 whitespace-nowrap rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors ${isActive ? "bg-white/12 bg-white/10 text-white" : "text-aqua/75 hover:bg-white/5 hover:text-white"}`}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[icon]}</svg>
               {label}
-              {icon === "bell" && db.notifications.length > 0 && <span className="ml-auto text-[12px] text-aqua/60">{db.notifications.length}</span>}
+              {icon === "bell" && alertCount > 0 && <span className="ml-auto rounded-full bg-coral px-1.5 py-0.5 text-[11px] font-bold text-white" aria-label={`${alertCount} security alerts`}>{alertCount}</span>}
+              {icon === "bell" && alertCount === 0 && db.notifications.length > 0 && <span className="ml-auto text-[12px] text-aqua/60">{db.notifications.length}</span>}
               {icon === "archive" && db.challenges.some((c) => c.archivedAt) && <span className="ml-auto text-[12px] text-aqua/60">{db.challenges.filter((c) => c.archivedAt).length}</span>}
             </NavLink>
           ))}

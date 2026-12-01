@@ -99,7 +99,21 @@ export class RemoteBackend implements Backend {
 
   login(username: string, password: string, turnstileToken?: string) { return this.callWithContext<User>("login", [username, password], turnstileToken); }
   loginMember(teamId: string, userId: string, password: string, turnstileToken?: string) { return this.callWithContext<User>("loginMember", [teamId, userId, password], turnstileToken); }
-  logout() { this.setToken(null); this.me = null; this.emit(); void this.refresh(true); }
+  logout() {
+    const tok = this.token;
+    this.setToken(null);
+    this.me = null;
+    this.emit();
+    if (tok) {
+      void fetch(this.api("rpc"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${tok}` },
+        body: JSON.stringify({ method: "logout", args: [] }),
+        keepalive: true,
+      }).catch(() => {});
+    }
+    void this.refresh(true);
+  }
   changePassword(current: string, next: string) { return this.call<void>("changePassword", current, next); }
   submitFlag(challengeId: string, value: string, turnstileToken?: string) { return this.callWithContext<SubmitResult>("submitFlag", [challengeId, value], turnstileToken); }
   unlockHint(challengeId: string, index: number) { return this.call<Hint>("unlockHint", challengeId, index); }
@@ -156,6 +170,7 @@ export class RemoteBackend implements Backend {
   }
   postNotification(title: string, body: string, level: NoticeLevel) { return this.call<void>("postNotification", title, body, level); }
   deleteNotification(id: string) { return this.call<void>("deleteNotification", id); }
+  clearAdminAlerts() { return this.call<void>("clearAdminAlerts"); }
   exportJSON() { return this.call<string>("exportJSON"); }
   importJSON(text: string) { return this.call<void>("importJSON", text); }
   startFresh() { return this.call<void>("startFresh"); }

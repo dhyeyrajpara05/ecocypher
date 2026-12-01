@@ -17,6 +17,9 @@ export interface User {
    * never sent to anyone but admins.
    */
   issuedPassword?: string | null;
+  /** Active single-session id; rotating this signs out any earlier browser/tab. */
+  sessionId?: string | null;
+  sessionAt?: string | null;
   createdAt: string;
 }
 
@@ -149,6 +152,16 @@ export interface Notification {
   at: string;
 }
 
+export interface AdminAlert {
+  id: string;
+  userId: string;
+  username: string;
+  displayName: string;
+  teamName: string | null;
+  at: string;
+  message: string;
+}
+
 export interface Settings {
   eventName: string;
   tagline: string;
@@ -177,6 +190,8 @@ export interface DB {
   submissions: Submission[];
   hintUnlocks: HintUnlock[];
   notifications: Notification[];
+  /** Admin-only alerts (e.g. concurrent-login takeovers). Never sent to players. */
+  adminAlerts?: AdminAlert[];
   demo: boolean;
   /** Left over from the removed testing page in older saved data; never sent to anyone. */
   tester?: { passwordHash: string; passwordSalt: string } | null;

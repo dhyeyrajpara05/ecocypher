@@ -48,7 +48,7 @@ describe("golden ticket", () => {
 
     const got: string[] = [];
     for (const team of ["t1", "t2", "t3"]) {
-      const p = await member(team);
+      const p = team === "t1" ? p1 : await member(team);
       const r = (await call(p, "submitFlag", c.id, "shark{gold}")).body.result as SubmitResult;
       expect(r.correct).toBe(true);
       expect(r.golden?.message).toBe("Golden ticket!");

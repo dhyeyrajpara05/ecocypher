@@ -63,8 +63,15 @@ export default function Dashboard() {
     ["Challenges live", live.length, `${scheduled.length} scheduled, ${drafts.length} drafts`, "#8E4B7A"],
   ];
 
+  const alerts = db.adminAlerts ?? [];
   return (
     <div className="space-y-6">
+      {alerts.length > 0 && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-coral/40 bg-coral-100/70 px-5 py-3.5 text-[14px] text-deep">
+          <span><b className="text-coral">Security alert ({alerts.length}):</b> {alerts[0].message}</span>
+          <Link to="notifications" className="font-semibold text-coral underline underline-offset-2">View alerts</Link>
+        </div>
+      )}
       <div className="grid gap-6 xl:grid-cols-[1.1fr_1fr]">
         <section className="rounded-3xl bg-deep p-6 text-white">
           <div className="flex flex-wrap items-center justify-between gap-6">
