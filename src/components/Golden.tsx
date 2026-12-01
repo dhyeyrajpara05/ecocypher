@@ -1,5 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { RewardSet } from "../data/types";
 import { useRun } from "./ui";
 import { useBackend } from "../data/store";
@@ -206,7 +207,7 @@ export function GoldenReveal({ trigger, points, message, set }: { trigger: numbe
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [show]);
-  return (
+  const overlay = (
     <AnimatePresence>
       {show && (
         <motion.div key={trigger} className="fixed inset-0 z-[90] grid place-items-center overflow-y-auto overflow-x-hidden bg-deep/80 p-4 backdrop-blur-[3px]"
@@ -275,4 +276,5 @@ export function GoldenReveal({ trigger, points, message, set }: { trigger: numbe
       )}
     </AnimatePresence>
   );
+  return typeof document !== "undefined" ? createPortal(overlay, document.body) : overlay;
 }

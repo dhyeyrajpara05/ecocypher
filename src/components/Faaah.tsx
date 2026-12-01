@@ -1,6 +1,7 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { EFFECTS } from "../data/sounds";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 const MUTE_KEY = "ecocypher:muted";
 
@@ -345,7 +346,7 @@ export function MemePopup({ trigger, mood, text, effect = "shark", seconds = 2.5
   }, [show, seconds, trigger]);
   const quip = QUIPS[mood][trigger % QUIPS[mood].length];
   const Fx = FX[effect] ?? FxShark;
-  return (
+  const overlay = (
     <AnimatePresence>
       {show && (
         <motion.div key={trigger} className={`pointer-events-none fixed inset-0 z-[80] grid place-items-center overflow-hidden ${STYLE[mood].overlay}`}
@@ -355,6 +356,7 @@ export function MemePopup({ trigger, mood, text, effect = "shark", seconds = 2.5
       )}
     </AnimatePresence>
   );
+  return typeof document !== "undefined" ? createPortal(overlay, document.body) : overlay;
 }
 
 /** Kept for older call sites: the wrong-flag pop-up. */

@@ -137,9 +137,10 @@ function ChallengeModal({ c, now, onClose }: { c: Challenge | null; now: Date; o
   }
 
   return (
-    <Modal open={!!c} onClose={() => { setMsg(null); setFlag(""); setConfirmHint(null); onClose(); }} title={c?.title ?? ""} wide>
-      {c && theme && (
-        <div>
+    <>
+      <Modal open={!!c} onClose={() => { setMsg(null); setFlag(""); setConfirmHint(null); onClose(); }} title={c?.title ?? ""} wide>
+        {c && theme && (
+          <div>
           <AgentNotice />
           <div className={`-mx-6 -mt-2 mb-5 flex items-center gap-4 px-6 py-4 sm:-mx-8 sm:px-8 ${c.golden?.enabled ? "golden-shine relative overflow-hidden" : ""}`}
             style={{ background: c.golden?.enabled ? "linear-gradient(120deg, #FFF8DC 0%, #F6DE8E 50%, #E2B13C 100%)" : theme.tint }}>
@@ -245,12 +246,13 @@ function ChallengeModal({ c, now, onClose }: { c: Challenge | null; now: Date; o
               <button type="button" className="underline-offset-4 hover:underline" onClick={toggleMute} aria-pressed={muted}>{muted ? "Sound off" : "Sound on"}</button>
             </div>
           </div>
-          <MemePopup trigger={meme.n} mood={meme.mood} text={meme.text} effect={meme.effect} seconds={meme.seconds} />
-          <DealPopup trigger={won} points={wonPoints} title={c.title} text={dealText} effect={dealEffect} seconds={dealSecs} />
-          <GoldenReveal trigger={golden.n} points={wonPoints} message={golden.message} set={golden.set} />
         </div>
-      )}
-    </Modal>
+        )}
+      </Modal>
+      <MemePopup trigger={meme.n} mood={meme.mood} text={meme.text} effect={meme.effect} seconds={meme.seconds} />
+      <DealPopup trigger={won} points={wonPoints} title={c?.title ?? "this challenge"} text={dealText} effect={dealEffect} seconds={dealSecs} />
+      <GoldenReveal trigger={golden.n} points={wonPoints} message={golden.message} set={golden.set} />
+    </>
   );
 }
 

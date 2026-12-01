@@ -136,7 +136,12 @@ export default function Dashboard() {
         </section>
         <div className="space-y-6">
           <section className="panel p-5">
-            <div className="mb-3 flex items-center justify-between"><h2 className="text-[16px] font-semibold">Leaderboard</h2><Link className="text-[13px] font-semibold text-kelp" to="/scoreboard">Public view</Link></div>
+            <div className="mb-3 flex items-center justify-between"><h2 className="text-[16px] font-semibold">Leaderboard</h2>
+              <div className="flex items-center gap-3 text-[13px] font-semibold text-kelp">
+                <Link to="/live">Live display</Link>
+                <Link to="/scoreboard">Public view</Link>
+              </div>
+            </div>
             <ol className="space-y-2">
               {rows.slice(0, 6).map((r) => (
                 <li key={r.teamId} className="grid grid-cols-[1.75rem_1fr_auto] items-center gap-2 text-[14px]">

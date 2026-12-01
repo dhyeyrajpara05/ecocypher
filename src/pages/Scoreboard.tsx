@@ -1,5 +1,6 @@
 import { AnimatePresence, LayoutGroup, motion } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { SiteHeader } from "../components/SiteHeader";
 import { Footer } from "../components/chrome";
 import { CountUp, Empty } from "../components/ui";
@@ -156,7 +157,10 @@ export default function Scoreboard() {
             <h1 className="text-[34px] font-bold">The tank</h1>
             <p className="mt-1 max-w-xl text-[15px] text-deep/70">Teams ranked by valuation. If two teams have the same points, the team that reached them first ranks higher.</p>
           </div>
-          {frozen && frozen < now && <p className="rounded-full bg-brass-100 px-4 py-1.5 text-[13px] font-semibold text-brass-600">Frozen at {dateTime(db.settings.freezeAt)}. Final standings at the reveal.</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            {frozen && frozen < now && <p className="rounded-full bg-brass-100 px-4 py-1.5 text-[13px] font-semibold text-brass-600">Frozen at {dateTime(db.settings.freezeAt)}. Final standings at the reveal.</p>}
+            <Link to="/live" className="btn btn-line btn-sm">Live display</Link>
+          </div>
         </div>
 
         {hidden ? (

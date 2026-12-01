@@ -1,5 +1,6 @@
 import { AnimatePresence, motion, useReducedMotion, type Variants } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { DEAL_EFFECTS } from "../data/sounds";
 import { isMuted, useOnBump } from "./Faaah";
 
@@ -295,7 +296,7 @@ export function DealPopup({ trigger, points, title, text, effect = "stamp", seco
     return () => clearTimeout(id);
   }, [show, seconds, trigger]);
   const Fx = DEAL_FX[effect] ?? FxStamp;
-  return (
+  const overlay = (
     <AnimatePresence>
       {show && (
         <motion.div key={trigger} className={`pointer-events-none fixed inset-0 z-[80] grid place-items-center overflow-hidden backdrop-blur-[1px] ${BACKDROP[effect] ?? BACKDROP.stamp}`}
@@ -305,4 +306,5 @@ export function DealPopup({ trigger, points, title, text, effect = "stamp", seco
       )}
     </AnimatePresence>
   );
+  return typeof document !== "undefined" ? createPortal(overlay, document.body) : overlay;
 }

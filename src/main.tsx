@@ -5,6 +5,7 @@ import "./index.css";
 import { BackendProvider, useUser } from "./data/store";
 import { ToastProvider } from "./components/ui";
 import Landing from "./pages/Landing";
+import LiveBoard from "./pages/LiveBoard";
 import Login from "./pages/Login";
 import Scoreboard from "./pages/Scoreboard";
 import Play from "./pages/Play";
@@ -30,6 +31,7 @@ function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/password" element={<ChangePassword />} />
       <Route path="/scoreboard" element={<Scoreboard />} />
+      <Route path="/live" element={<LiveBoard />} />
       <Route path="/notifications" element={<Notifications />} />
       <Route path="/faq" element={<Faq />} />
       <Route path="/results" element={<Results />} />
